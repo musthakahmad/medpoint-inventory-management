@@ -21,6 +21,9 @@ export interface WorkspaceMembership {
   name: string;
   inviteCode: string;
   role: string;
+  businessId?: string;
+  businessType?: 'clothing' | 'grocery' | 'medical' | 'electronics';
+  businessSlug?: string;
 }
 
 export const isWorkspaceData = (value: unknown): value is WorkspaceData =>

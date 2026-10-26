@@ -19,10 +19,14 @@ The shop now calls Supabase Phone Auth to request and verify customer OTPs. Befo
 1. Run `SUPABASE_CUSTOMER_AUTH.sql` once in the Supabase SQL Editor. It prevents new customer accounts from receiving an owner pharmacy workspace.
 2. In Supabase, enable Phone sign-in under Authentication → Sign In / Providers and configure a supported SMS provider with its credentials.
 3. Run `SUPABASE_CUSTOMER_ORDERS.sql` once in the Supabase SQL Editor to create the customer order-request backend and its access policies.
-4. Sign in to `/staff` as the pharmacy owner or manager, open **Customer orders**, and select **Enable online orders**. Only one workspace can serve the public shop in this starter app.
-5. Add `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` to Vercel's Environment Variables and redeploy. Use the same Supabase project where the migration and Phone Auth settings were configured.
+4. Run `SUPABASE_ORDER_TRACKING_MIGRATION.sql` once to enable order progress updates and customer decisions on suggested replacement items.
+5. Run `SUPABASE_CUSTOMER_STOCK_CHECK.sql` once so checkout validates the live pharmacy stock and prices.
+6. Run `SUPABASE_PICKUP_HISTORY_MIGRATION.sql` once to save pickup/delivery choice and enable customer order history. Delivery is currently limited to Sullia PIN 574239.
+7. Run `SUPABASE_PRESCRIPTION_ORDERS_MIGRATION.sql` once to create the private prescription bucket, secure customer/staff access, and pharmacist-review order flow.
+8. Sign in to `/staff` as the pharmacy owner or manager, open **Customer orders**, and select **Enable online orders**. Only one workspace can serve the public shop in this starter app.
+9. Add `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` to Vercel's Environment Variables and redeploy. Use the same Supabase project where the migrations and Phone Auth settings were configured.
 
-Customers must sign in with a verified phone number before sending a request. Requests are stored in Supabase and appear in the staff **Customer orders** page. A pharmacist, manager, or owner can confirm or decline them; the customer confirmation page checks for status changes every 15 seconds.
+Customers must sign in with a verified phone number before sending a request. Requests are stored in Supabase and appear in the staff **Customer orders** page with the selected pickup/delivery method. Signed-in customers can open **My orders** to review their requests and add available items from a past request to the basket again. Search supports product/category text and price bands. Prescription uploads use a private storage bucket and signed links for staff review; pharmacists must review prescriptions before confirming those items. Staff can review item availability, mark unavailable items, suggest replacements for customer approval, and move orders through preparation, pickup, delivery, and completion. The customer confirmation page checks for status changes every 15 seconds.
 
 This is a request-and-review flow, not a payment or stock reservation system. Product catalogue prices and stock shown by the shop are sample estimates; staff must check inventory and agree the final price and delivery before confirming. No payment is collected online, and confirming a request does not deduct stock from the workspace snapshot. Prescription-only products cannot be requested online.
 

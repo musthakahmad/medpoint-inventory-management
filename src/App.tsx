@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Medicine, MedicineBatch, AuditEvent, Order, InventoryLog, PharmacyBranch, CartItem, PaymentMethod, Salesman, Supplier, PurchaseOrder, DailyClosing, ExpenseEntry, ShiftHandover } from './types';
-import { ADDITIONAL_STOCK_PRODUCTS, INITIAL_BRANCHES, INITIAL_PRODUCTS, INITIAL_ORDERS, INITIAL_LOGS, INITIAL_SALESMEN, INITIAL_SUPPLIERS, PHARMACY_ADDRESS } from './data/mockData';
+import { ADDITIONAL_STOCK_PRODUCTS, DEMO_CATALOG_PRICE_VERSION, INITIAL_BRANCHES, INITIAL_PRODUCTS, INITIAL_ORDERS, INITIAL_LOGS, INITIAL_SALESMEN, INITIAL_SUPPLIERS, PHARMACY_ADDRESS, addSampleMedicineImages, refreshDemoCatalogPrices } from './data/mockData';
 
 // App Console Components
 import { Header } from './components/Header';
@@ -29,6 +29,18 @@ const LOCAL_STORAGE_KEY_CLOSINGS = 'medpoint_daily_closings_v1';
 const LOCAL_STORAGE_KEY_EXPENSES = 'medpoint_expenses_v1';
 const LOCAL_STORAGE_KEY_HANDOVERS = 'medpoint_shift_handovers_v1';
 const LOCAL_STORAGE_KEY_AUDIT = 'medpoint_audit_events_v1';
+const demoPriceMigrationKey = (scope: string) => `medpoint_demo_price_refresh_${DEMO_CATALOG_PRICE_VERSION}_${scope}`;
+const refreshDemoPricesOnce = (medicines: Medicine[], scope = 'local'): Medicine[] => {
+  const key = demoPriceMigrationKey(scope);
+  try {
+    if (window.localStorage.getItem(key) === 'done') return medicines;
+    const refreshed = refreshDemoCatalogPrices(medicines);
+    window.localStorage.setItem(key, 'done');
+    return refreshed;
+  } catch {
+    return refreshDemoCatalogPrices(medicines);
+  }
+};
 
 const ensureMedicineBatches = (medicine: Medicine): Medicine => ({
   ...medicine,
@@ -55,15 +67,22 @@ export interface AppWorkspaceContext {
   userId: string;
   name: string;
   role: string;
+  businessId?: string;
+  businessType?: 'clothing' | 'grocery' | 'medical' | 'electronics';
+  businessSlug?: string;
 }
 
 export function loadLocalWorkspaceData(): WorkspaceData {
   const currentBranch = readStoredValue(LOCAL_STORAGE_KEY_BRANCH, INITIAL_BRANCHES[0], (value): value is PharmacyBranch =>
     isObjectValue(value) && typeof value.id === 'string' && INITIAL_BRANCHES.some((branch) => branch.id === value.id),
   );
+  const medicines = addSampleMedicineImages(addMissingStockProducts(refreshDemoPricesOnce(
+    readStoredValue(LOCAL_STORAGE_KEY_MEDICINES, INITIAL_PRODUCTS, isRecordArray<Medicine>),
+  ))).map(ensureMedicineBatches);
+  writeStoredValue(LOCAL_STORAGE_KEY_MEDICINES, medicines);
   return {
     schemaVersion: 1,
-    medicines: addMissingStockProducts(readStoredValue(LOCAL_STORAGE_KEY_MEDICINES, INITIAL_PRODUCTS, isRecordArray<Medicine>)).map(ensureMedicineBatches),
+    medicines,
     salesmen: readStoredValue(LOCAL_STORAGE_KEY_SALESMEN, INITIAL_SALESMEN, isRecordArray<Salesman>),
     orders: readStoredValue(LOCAL_STORAGE_KEY_ORDERS, INITIAL_ORDERS, isRecordArray<Order>),
     logs: readStoredValue(LOCAL_STORAGE_KEY_LOGS, INITIAL_LOGS, isRecordArray<InventoryLog>),
@@ -87,8 +106,8 @@ export default function App({ initialWorkspaceData, workspace }: AppProps) {
 
   // Initialize State with LocalStorage Persistence
   const [medicines, setMedicines] = useState<Medicine[]>(() => {
-    if (initialWorkspaceData) return initialWorkspaceData.medicines.map(ensureMedicineBatches);
-    return addMissingStockProducts(readStoredValue(LOCAL_STORAGE_KEY_MEDICINES, INITIAL_PRODUCTS, isRecordArray<Medicine>)).map(ensureMedicineBatches);
+    if (initialWorkspaceData) return addSampleMedicineImages(refreshDemoPricesOnce(initialWorkspaceData.medicines, workspace?.id || 'local')).map(ensureMedicineBatches);
+    return addSampleMedicineImages(addMissingStockProducts(refreshDemoPricesOnce(readStoredValue(LOCAL_STORAGE_KEY_MEDICINES, INITIAL_PRODUCTS, isRecordArray<Medicine>)))).map(ensureMedicineBatches);
   });
 
   const [salesmen, setSalesmen] = useState<Salesman[]>(() => {
@@ -183,7 +202,17 @@ export default function App({ initialWorkspaceData, workspace }: AppProps) {
         updated_by: workspace.userId,
         updated_at: new Date().toISOString(),
       }, { onConflict: 'workspace_id' });
-      setSyncStatus(error ? 'error' : 'saved');
+      if (error) { setSyncStatus('error'); return; }
+      if (workspace.businessType === 'medical') {
+        const { error: catalogError } = await client.rpc('sync_medical_business_products', {
+          workspace_id_input: workspace.id,
+          medicines_input: medicines,
+        });
+        if (catalogError && !/sync_medical_business_products|schema cache|function .* does not exist/i.test(catalogError.message)) {
+          setSyncStatus('error'); return;
+        }
+      }
+      setSyncStatus('saved');
     }, 700);
     return () => window.clearTimeout(timer);
   }, [workspace, medicines, salesmen, orders, logs, suppliers, purchaseOrders, closings, expenses, handovers, auditEvents, currentBranch]);
@@ -589,7 +618,7 @@ export default function App({ initialWorkspaceData, workspace }: AppProps) {
         removeStoredValue(LOCAL_STORAGE_KEY_CLOSINGS);
         removeStoredValue(LOCAL_STORAGE_KEY_HANDOVERS);
       }
-      setMedicines(INITIAL_PRODUCTS.map(ensureMedicineBatches));
+      setMedicines(refreshDemoCatalogPrices(INITIAL_PRODUCTS).map(ensureMedicineBatches));
       setSalesmen(INITIAL_SALESMEN);
       setOrders(INITIAL_ORDERS);
       setLogs(INITIAL_LOGS);
@@ -671,13 +700,15 @@ export default function App({ initialWorkspaceData, workspace }: AppProps) {
   const totalCartCount = cart.reduce((sum, item) => sum + item.quantity, 0);
 
   return (
-    <div className="app-shell min-h-screen flex flex-col font-sans text-slate-800">
+    <div className={`app-shell min-h-screen flex flex-col font-sans text-slate-800${workspace?.businessType === 'medical' ? ' inventiq-dashboard-theme' : ''}`}>
       {workspace && <div className="flex flex-wrap items-center justify-between gap-2 bg-teal-50 px-5 py-2 text-xs text-teal-950" role="status">
         <span><strong>Shared workspace connected.</strong> Changes save automatically to Supabase.</span>
         <span>{syncStatus === 'saving' ? 'Saving…' : syncStatus === 'error' ? 'Could not sync. Check your connection and refresh before continuing.' : 'Saved'}</span>
       </div>}
       {/* Application Header */}
       <Header
+        brandTitle={workspace?.businessType === 'medical' ? 'MedPoint' : 'InventIQ'}
+        brandSubtitle={workspace?.businessType === 'medical' ? 'Pharmacy management' : 'Multi-business management'}
         currentBranch={currentBranch}
         branches={branches}
         onSelectBranch={setCurrentBranch}

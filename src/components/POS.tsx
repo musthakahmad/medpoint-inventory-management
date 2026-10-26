@@ -130,9 +130,9 @@ export const POS: React.FC<POSProps> = ({
   }, [paymentMethod, cart.length, grandTotal]);
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 h-[calc(100vh-100px)] animate-in fade-in duration-300">
+    <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 h-auto lg:h-[calc(100vh-100px)] animate-in fade-in duration-300">
       {/* Left Catalog Section (7 Cols) */}
-      <div className="lg:col-span-7 flex flex-col h-full overflow-hidden">
+      <div className="lg:col-span-7 flex flex-col h-auto lg:h-full lg:overflow-hidden">
         {/* Top Controls: Search & Category pills */}
         <div className="space-y-3 mb-4 shrink-0">
           <div className="relative">
@@ -176,7 +176,7 @@ export const POS: React.FC<POSProps> = ({
         </div>
 
         {/* Medicine Grid */}
-        <div className="flex-1 overflow-y-auto pr-1 grid grid-cols-2 sm:grid-cols-3 auto-rows-[220px] gap-3">
+        <div className="max-h-[58dvh] lg:max-h-none lg:flex-1 overflow-y-auto overscroll-contain pr-1 grid grid-cols-2 sm:grid-cols-3 auto-rows-[220px] gap-3">
           {filteredMedicines.length === 0 ? (
             <div className="col-span-full py-16 text-center text-xs text-slate-400 bg-white rounded-3xl border border-dashed border-teal-200">
               No medicines found matching your search query.
@@ -260,7 +260,7 @@ export const POS: React.FC<POSProps> = ({
       </div>
 
       {/* Right Counter Order Cart (5 Cols) */}
-      <div className="lg:col-span-5 bg-white rounded-3xl border border-teal-200 shadow-lg flex flex-col h-full overflow-hidden">
+      <div className="lg:col-span-5 bg-white rounded-3xl border border-teal-200 shadow-lg flex flex-col h-auto min-h-[520px] lg:h-full overflow-visible lg:overflow-hidden">
         {/* Cart Header */}
         <div className="p-4 border-b border-teal-100 bg-teal-50/50 flex items-center justify-between">
           <div className="flex items-center gap-2">
@@ -331,7 +331,7 @@ export const POS: React.FC<POSProps> = ({
         </div>
 
         {/* Cart Items Scroll Container */}
-        <div className="flex-1 overflow-y-auto p-4 space-y-3">
+        <div className="min-h-[140px] max-h-[34dvh] lg:max-h-none lg:flex-1 overflow-y-auto overscroll-contain p-4 space-y-3">
           {cart.length === 0 ? (
             <div className="h-full flex flex-col items-center justify-center text-center p-6 text-slate-400">
               <div className="w-16 h-16 rounded-full bg-teal-50 flex items-center justify-center text-teal-400 mb-3">
@@ -409,7 +409,7 @@ export const POS: React.FC<POSProps> = ({
 
         {/* Payment & Checkout Footer */}
         {cart.length > 0 && (
-          <div className="p-4 border-t border-teal-100 bg-white space-y-3 shrink-0 min-h-0 max-h-[58%] overflow-y-auto">
+          <div className="p-4 border-t border-teal-100 bg-white space-y-3 shrink-0 min-h-0 lg:max-h-[58%] lg:overflow-y-auto">
             {/* Discount selector */}
             <div className="flex items-center justify-between text-xs">
               <span className="text-slate-600 font-medium">Apply Discount:</span>

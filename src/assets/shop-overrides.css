@@ -1,0 +1,52 @@
+/* Keep every category badge readable against its pale green background. */
+body .customer-shop .customer-product-card span.product-category-label {
+  color: #183a2e !important;
+  -webkit-text-fill-color: #183a2e !important;
+  background: #edf5e7 !important;
+  border: 1px solid #d6e4c5 !important;
+  opacity: 1 !important;
+}
+
+.customer-shop ::selection {
+  color: #183a2e;
+  background: #c8f169;
+}
+
+.customer-shop .shop-info-section,
+.customer-shop .shop-health-section {
+  border: 1px solid #e3e9dc;
+  border-radius: 26px;
+  padding: clamp(22px, 4vw, 38px);
+  background: linear-gradient(135deg, #f0f5e8 0%, #fbfcf7 58%, #f5f8ee 100%);
+  box-shadow: 0 12px 34px rgba(34, 70, 45, .06);
+}
+
+.customer-shop .shop-info-heading,
+.customer-shop .shop-health-heading { max-width: 680px; margin-bottom: 22px; }
+.customer-shop .shop-info-heading > p,
+.customer-shop .shop-health-heading > p { margin: 0; color: #28704e; font-size: 11px; font-weight: 800; letter-spacing: .16em; }
+.customer-shop .shop-info-heading h2,
+.customer-shop .shop-health-heading h2 { margin: 7px 0 0; color: #183a2e; font-size: clamp(24px, 3vw, 34px); font-weight: 800; line-height: 1.12; letter-spacing: -.035em; }
+.customer-shop .shop-info-heading > span,
+.customer-shop .shop-health-heading > span { display: block; margin-top: 8px; color: #60746a; font-size: 14px; line-height: 1.6; }
+.customer-shop .shop-value-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 13px; }
+.customer-shop .shop-value-grid article,
+.customer-shop .shop-health-grid article { display: flex; align-items: flex-start; gap: 12px; border: 1px solid #e4eadf; border-radius: 17px; background: rgba(255,255,255,.86); padding: 17px; }
+.customer-shop .shop-value-grid article > span,
+.customer-shop .shop-health-grid article > span { display: grid; width: 42px; height: 42px; flex: 0 0 42px; place-items: center; border-radius: 14px; background: #e9f2df; color: #19724e; }
+.customer-shop .shop-value-grid h3,
+.customer-shop .shop-health-grid h3 { margin: 1px 0 0; color: #244b38; font-size: 14px; font-weight: 750; line-height: 1.4; }
+.customer-shop .shop-value-grid p,
+.customer-shop .shop-health-grid p { margin: 5px 0 0; color: #687a70; font-size: 12px; line-height: 1.6; }
+.customer-shop .shop-health-section { background: linear-gradient(120deg, #153e31, #1a503a 62%, #276044); border-color: #24523d; }
+.customer-shop .shop-health-heading > p { color: #c8f169; }
+.customer-shop .shop-health-heading h2 { color: #f3f7ec; }
+.customer-shop .shop-health-heading > span { color: #c1d2c4; }
+.customer-shop .shop-health-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 13px; }
+.customer-shop .shop-health-grid article { border-color: rgba(255,255,255,.12); background: rgba(255,255,255,.07); }
+.customer-shop .shop-health-grid article > span { background: rgba(200,241,105,.14); color: #c8f169; }
+.customer-shop .shop-health-grid h3 { color: #f0f5e8; }
+.customer-shop .shop-health-grid p { color: #c1d2c4; }
+.customer-shop .shop-health-link { display: inline-flex; align-items: center; gap: 9px; margin-top: 19px; border-radius: 10px; padding: 10px 14px; color: #162415; background: #c8f169; font-size: 13px; font-weight: 750; }
+@media(max-width:900px) { .customer-shop .shop-value-grid { grid-template-columns: repeat(2,minmax(0,1fr)); } }
+@media(max-width:640px) { .customer-shop .shop-value-grid,.customer-shop .shop-health-grid { grid-template-columns: 1fr; } .customer-shop .shop-value-grid article,.customer-shop .shop-health-grid article { padding: 14px; } }

@@ -1,9 +1,11 @@
 import React, { useState, useEffect } from 'react';
-import { Cross, MapPin, Bell, RefreshCw, ChevronDown, CheckCircle2, AlertTriangle, Search, Download, Upload } from 'lucide-react';
+import { Cross, Dna, MapPin, Bell, RefreshCw, ChevronDown, CheckCircle2, AlertTriangle, Search, Download, Upload } from 'lucide-react';
 import { PharmacyBranch, Medicine } from '../types';
 import { PHARMACY_ADDRESS } from '../data/mockData';
 
 interface HeaderProps {
+  brandTitle?: string;
+  brandSubtitle?: string;
   currentBranch: PharmacyBranch;
   branches: PharmacyBranch[];
   onSelectBranch: (branch: PharmacyBranch) => void;
@@ -16,6 +18,8 @@ interface HeaderProps {
 }
 
 export const Header: React.FC<HeaderProps> = ({
+  brandTitle = 'InventIQ',
+  brandSubtitle = 'Multi-business management',
   currentBranch,
   branches,
   onSelectBranch,
@@ -53,10 +57,10 @@ export const Header: React.FC<HeaderProps> = ({
     <header className="app-header sticky top-0 z-30 flex min-h-[72px] items-center justify-between gap-4 border-b border-slate-200/80 bg-white/95 px-5 backdrop-blur-xl">
       <div className="flex min-w-0 items-center gap-5">
         <div className="flex shrink-0 items-center gap-2.5">
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-teal-700 text-white shadow-sm shadow-teal-900/20"><Cross size={20} /></div>
+          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-teal-700 text-white shadow-sm shadow-teal-900/20">{brandTitle === 'MedPoint' ? <Dna size={20} /> : <Cross size={20} />}</div>
           <div>
-            <h1 className="text-lg font-bold leading-5 text-slate-900">MedPoint</h1>
-            <p className="text-[11px] text-slate-500">Pharmacy management</p>
+            <h1 className="text-lg font-bold leading-5 text-slate-900">{brandTitle}</h1>
+            <p className="text-[11px] text-slate-500">{brandSubtitle}</p>
           </div>
         </div>
 

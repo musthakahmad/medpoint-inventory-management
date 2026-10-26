@@ -2,6 +2,47 @@ import { Medicine, PharmacyBranch, Order, InventoryLog, Salesman, Supplier } fro
 
 export const PHARMACY_ADDRESS = 'Opp. KSRTC Bus Stand, Sullia, D.K.';
 
+// One-time refresh for the demo catalogue. Real products added by a pharmacy are
+// left untouched; only the seeded demo IDs receive these current reference prices.
+export const DEMO_CATALOG_PRICE_VERSION = 'market-prices-2026-10';
+export const DEMO_CATALOG_PRICES: Record<string, number> = {
+  'med-101': 110, 'med-102': 33, 'med-103': 75, 'med-104': 49,
+  'med-105': 20, 'med-106': 31, 'med-107': 450, 'med-108': 280,
+  'med-109': 130, 'med-110': 18.29,
+  'skin-skarfix-plus': 235, 'skin-excela-moisturiser': 501,
+  'skin-minimalist-vitamin-c': 699, 'skin-cetaphil-cream': 499,
+  'skin-acmist-cream': 427, 'wash-bodywise-benzoyl': 349,
+  'wash-chemist-play': 399, 'wash-dermaco-salicylic': 349,
+  'soap-ketocip': 142, 'soap-skinology': 120,
+  'medicine-volini-gel': 272, 'medicine-liv52-ds': 281,
+  'medicine-zincovit': 108, 'medicine-dolo-650': 32.28,
+  'medicine-electral-ors': 23, 'nutrition-ritebite-fruit-nut': 480,
+  'nutrition-yogabar-blueberry': 420, 'nutrition-muscleblaze-bar': 440,
+  'nutrition-amul-lassi': 120, 'nutrition-ensure-drink': 130,
+  'device-morepen-thermometer': 150, 'device-hicks-thermometer': 220,
+  'device-hansaplast-bandage': 330, 'device-dynamik-tape': 399,
+  'device-flamingo-gel-bag': 450,
+  'apollo-glucose-kit': 758, 'apollo-handwash': 160, 'apollo-vitamin-d3': 120,
+  'apollo-omega-3': 250, 'apollo-first-aid': 450,
+  'apollo-infrared-thermometer': 978.50, 'apollo-digital-thermometer': 106.50,
+  'baby-cetaphil-lotion': 999, 'baby-aveeno-wash': 899, 'baby-figaro-oil': 350,
+  'hair-dove-shampoo': 170, 'hair-indulekha-oil': 450,
+  'hair-loreal-conditioner': 350, 'oral-apollo-toothpaste': 60,
+  'oral-apollo-mouthwash': 120, 'oral-apollo-toothbrush': 45,
+};
+
+export const refreshDemoCatalogPrices = (medicines: Medicine[]): Medicine[] => medicines.map((medicine) => {
+  const price = DEMO_CATALOG_PRICES[medicine.id];
+  if (price === undefined) return medicine;
+  const demoCost = Number((price * 0.7).toFixed(2));
+  return {
+    ...medicine,
+    price,
+    costPrice: demoCost,
+    batches: medicine.batches?.map((batch) => ({ ...batch, costPrice: demoCost })),
+  };
+});
+
 export const INITIAL_SUPPLIERS: Supplier[] = [
   { id: 'sup-01', name: 'Cipla Distribution', contactName: 'Regional Sales Desk', phone: '+91 484 400 1100', email: 'orders@example.com', leadTimeDays: 3 },
   { id: 'sup-02', name: 'Sun Pharma Wholesale', contactName: 'Kerala Wholesale Team', phone: '+91 484 400 2200', email: 'supply@example.com', leadTimeDays: 5 },
@@ -53,10 +94,22 @@ export const INITIAL_SALESMEN: Salesman[] = [
   }
 ];
 
-type DemoStockProduct = Pick<Medicine, 'id' | 'code' | 'name' | 'genericName' | 'category' | 'form' | 'dosage' | 'price' | 'manufacturer' | 'section'>;
+type DemoStockProduct = Pick<Medicine, 'id' | 'code' | 'name' | 'genericName' | 'category' | 'form' | 'dosage' | 'price' | 'manufacturer' | 'section' | 'image'>;
+
+const demoMedicalImages = [
+  'https://images.unsplash.com/photo-1584308666744-24d5c474f2ae?auto=format&fit=crop&w=600&q=80',
+  'https://images.unsplash.com/photo-1550572017-edd951b55104?auto=format&fit=crop&w=600&q=80',
+  'https://images.unsplash.com/photo-1471864190281-a93a3070b6de?auto=format&fit=crop&w=600&q=80',
+  'https://images.unsplash.com/photo-1585435557343-3b092031a831?auto=format&fit=crop&w=600&q=80',
+  'https://images.unsplash.com/photo-1584017911766-d451b3d0e843?auto=format&fit=crop&w=600&q=80',
+  'https://images.unsplash.com/photo-1577401239170-897942555fb3?auto=format&fit=crop&w=600&q=80',
+  'https://images.unsplash.com/photo-1631549916768-4119b2e5f926?auto=format&fit=crop&w=600&q=80',
+  'https://images.unsplash.com/photo-1607613009820-a29f7bb81c04?auto=format&fit=crop&w=600&q=80',
+];
 
 const createDemoStockProducts = (products: DemoStockProduct[]): Medicine[] => products.map((product, index) => ({
   ...product,
+  image: product.image || demoMedicalImages[index % demoMedicalImages.length],
   costPrice: product.price,
   stock: 20,
   minStockThreshold: 5,
@@ -79,7 +132,7 @@ export const INITIAL_PRODUCTS: Medicine[] = [
     form: 'Capsule',
     dosage: '500mg',
     costPrice: 85,
-    price: 180,
+    price: 110,
     stock: 145,
     minStockThreshold: 30,
     requiresPrescription: true,
@@ -103,7 +156,7 @@ export const INITIAL_PRODUCTS: Medicine[] = [
     form: 'Tablet',
     dosage: '650mg',
     costPrice: 20,
-    price: 65,
+    price: 33,
     stock: 240,
     minStockThreshold: 50,
     requiresPrescription: false,
@@ -127,7 +180,7 @@ export const INITIAL_PRODUCTS: Medicine[] = [
     form: 'Tablet',
     dosage: '20mg',
     costPrice: 140,
-    price: 325,
+    price: 75,
     stock: 12, // Low stock alert!
     minStockThreshold: 20,
     requiresPrescription: true,
@@ -151,7 +204,7 @@ export const INITIAL_PRODUCTS: Medicine[] = [
     form: 'Tablet',
     dosage: '850mg',
     costPrice: 50,
-    price: 140,
+    price: 49,
     stock: 180,
     minStockThreshold: 40,
     requiresPrescription: true,
@@ -175,7 +228,7 @@ export const INITIAL_PRODUCTS: Medicine[] = [
     form: 'Tablet',
     dosage: '10mg',
     costPrice: 18,
-    price: 50,
+    price: 20,
     stock: 310,
     minStockThreshold: 40,
     requiresPrescription: false,
@@ -199,7 +252,7 @@ export const INITIAL_PRODUCTS: Medicine[] = [
     form: 'Capsule',
     dosage: '20mg',
     costPrice: 45,
-    price: 120,
+    price: 31,
     stock: 95,
     minStockThreshold: 25,
     requiresPrescription: false,
@@ -271,7 +324,7 @@ export const INITIAL_PRODUCTS: Medicine[] = [
     form: 'Ointment',
     dosage: '15g Tube',
     costPrice: 60,
-    price: 155,
+    price: 130,
     stock: 75,
     minStockThreshold: 15,
     requiresPrescription: false,
@@ -295,7 +348,7 @@ export const INITIAL_PRODUCTS: Medicine[] = [
     form: 'Eye Drops',
     dosage: '5ml Bottle',
     costPrice: 150,
-    price: 360,
+    price: 18.29,
     stock: 45,
     minStockThreshold: 10,
     requiresPrescription: true,
@@ -311,33 +364,41 @@ export const INITIAL_PRODUCTS: Medicine[] = [
     image: 'https://images.unsplash.com/photo-1607613009820-a29f7bb81c04?auto=format&fit=crop&w=500&q=80',
   },
   ...createDemoStockProducts([
-    { id: 'skin-skarfix-plus', code: 'MED-2001', name: 'Fixderma Skarfix-Plus Hyperpigmentation Cream', genericName: 'Skarfix-Plus cream', category: 'Dermatology & Topicals', form: 'Cream', dosage: '15g', price: 300, manufacturer: 'Fixderma', section: 'Section E1 - Dermatology & Skin Care' },
-    { id: 'skin-excela-moisturiser', code: 'MED-2002', name: 'Cipla Excela Moisturiser', genericName: 'Excela moisturiser', category: 'Dermatology & Topicals', form: 'Cream', dosage: '50g', price: 475, manufacturer: 'Cipla', section: 'Section E1 - Dermatology & Skin Care' },
-    { id: 'skin-minimalist-vitamin-c', code: 'MED-2003', name: 'Minimalist 10% Vitamin C Face Serum', genericName: 'Vitamin C face serum', category: 'Dermatology & Topicals', form: 'Serum', dosage: '30ml', price: 389, manufacturer: 'Minimalist', section: 'Section E1 - Dermatology & Skin Care' },
-    { id: 'skin-cetaphil-cream', code: 'MED-2004', name: 'Cetaphil Moisturising Cream', genericName: 'Moisturising cream', category: 'Dermatology & Topicals', form: 'Cream', dosage: '50g', price: 440, manufacturer: 'Cetaphil', section: 'Section E1 - Dermatology & Skin Care' },
-    { id: 'skin-acmist-cream', code: 'MED-2005', name: 'Brinton Acmist Moisturising Cream', genericName: 'Acmist moisturising gel', category: 'Dermatology & Topicals', form: 'Gel', dosage: '50g', price: 375, manufacturer: 'Brinton', section: 'Section E1 - Dermatology & Skin Care' },
-    { id: 'wash-bodywise-benzoyl', code: 'MED-2006', name: 'Be Bodywise 2.5% Benzoyl Peroxide Body Wash', genericName: 'Benzoyl peroxide body wash', category: 'Dermatology & Topicals', form: 'Body Wash', dosage: '250ml', price: 260, manufacturer: 'Be Bodywise', section: 'Section E1 - Dermatology & Skin Care' },
-    { id: 'wash-chemist-play', code: 'MED-2007', name: 'Chemist At Play 4% Exfoliating Body Wash', genericName: 'Exfoliating body wash', category: 'Dermatology & Topicals', form: 'Body Wash', dosage: '236ml', price: 360, manufacturer: 'Chemist At Play', section: 'Section E1 - Dermatology & Skin Care' },
-    { id: 'wash-dermaco-salicylic', code: 'MED-2008', name: 'The Derma Co 1% Salicylic Acid Exfoliating Wash', genericName: 'Salicylic acid exfoliating wash', category: 'Dermatology & Topicals', form: 'Body Wash', dosage: '250ml', price: 325, manufacturer: 'The Derma Co', section: 'Section E1 - Dermatology & Skin Care' },
-    { id: 'soap-ketocip', code: 'MED-2009', name: 'Ketocip Ketoconazole Medicated Soap', genericName: 'Ketoconazole soap', category: 'Dermatology & Topicals', form: 'Soap', dosage: '75g', price: 125, manufacturer: 'Cipla', section: 'Section E1 - Dermatology & Skin Care' },
-    { id: 'soap-skinology', code: 'MED-2010', name: 'Skinology Prickly Heat Medicated Soap', genericName: 'Prickly heat soap', category: 'Dermatology & Topicals', form: 'Soap', dosage: '75g', price: 105, manufacturer: 'Skinology', section: 'Section E1 - Dermatology & Skin Care' },
-    { id: 'medicine-volini-gel', code: 'MED-2011', name: 'Volini Pain Relief Gel', genericName: 'Pain relief gel', category: 'Pain Relievers & Analgesics', form: 'Gel', dosage: '75g', price: 260, manufacturer: 'Volini', section: 'Section E2 - Pain Relief & OTC' },
-    { id: 'medicine-liv52-ds', code: 'MED-2012', name: 'Himalaya Liv.52 DS Tablets', genericName: 'Liv.52 DS tablets', category: 'Vitamins & Supplements', form: 'Tablet', dosage: '60 tablets', price: 180, manufacturer: 'Himalaya', section: 'Section E3 - Vitamins & Nutrition' },
-    { id: 'medicine-zincovit', code: 'MED-2013', name: 'Zincovit Tablets', genericName: 'Multivitamin and mineral tablets', category: 'Vitamins & Supplements', form: 'Tablet', dosage: '15 tablets', price: 110, manufacturer: 'Apex Laboratories', section: 'Section E3 - Vitamins & Nutrition' },
-    { id: 'medicine-dolo-650', code: 'MED-2014', name: 'Dolo 650 Tablets', genericName: 'Paracetamol tablets', category: 'Pain Relievers & Analgesics', form: 'Tablet', dosage: '15 tablets × 650mg', price: 33, manufacturer: 'Micro Labs', section: 'Section E2 - Pain Relief & OTC' },
-    { id: 'medicine-electral-ors', code: 'MED-2015', name: 'Electral ORS Powder', genericName: 'Oral rehydration salts', category: 'Gastrointestinal Care', form: 'Sachet', dosage: '21.8g sachet', price: 20, manufacturer: 'FDC Limited', section: 'Section E2 - Pain Relief & OTC' },
-    { id: 'nutrition-ritebite-fruit-nut', code: 'MED-2016', name: 'RiteBite Max Protein Daily Fruit & Nut Bar', genericName: 'Fruit and nut protein bar', category: 'Vitamins & Supplements', form: 'Bar', dosage: 'Pack of 6 bars', price: 440, manufacturer: 'RiteBite', section: 'Section E3 - Vitamins & Nutrition' },
-    { id: 'nutrition-yogabar-blueberry', code: 'MED-2017', name: 'Yoga Bar Blueberry Blast Daily Protein Bar', genericName: 'Blueberry protein bar', category: 'Vitamins & Supplements', form: 'Bar', dosage: 'Pack of 6 bars', price: 390, manufacturer: 'Yoga Bar', section: 'Section E3 - Vitamins & Nutrition' },
-    { id: 'nutrition-muscleblaze-bar', code: 'MED-2018', name: 'MuscleBlaze Fuel One Protein Bar', genericName: 'Protein bar', category: 'Vitamins & Supplements', form: 'Bar', dosage: 'Pack of 6 bars', price: 410, manufacturer: 'MuscleBlaze', section: 'Section E3 - Vitamins & Nutrition' },
-    { id: 'nutrition-amul-lassi', code: 'MED-2019', name: 'Amul High Protein Lassi', genericName: 'High-protein lassi', category: 'Vitamins & Supplements', form: 'Drink', dosage: '200ml tetra pack × 4', price: 110, manufacturer: 'Amul', section: 'Section E3 - Vitamins & Nutrition' },
-    { id: 'nutrition-ensure-drink', code: 'MED-2020', name: 'Ensure High Protein Drink', genericName: 'High-protein nutrition drink', category: 'Vitamins & Supplements', form: 'Drink', dosage: '200ml bottle', price: 120, manufacturer: 'Ensure', section: 'Section E3 - Vitamins & Nutrition' },
-    { id: 'device-morepen-thermometer', code: 'MED-2021', name: 'Dr. Morepen DigiClassic Digital Thermometer', genericName: 'Digital thermometer', category: 'Medical Supplies', form: 'Medical Device', dosage: '1 device', price: 245, manufacturer: 'Dr. Morepen', section: 'Section E4 - Medical Devices & Accessories' },
-    { id: 'device-hicks-thermometer', code: 'MED-2022', name: 'Hicks Digital Waterproof Thermometer', genericName: 'Waterproof digital thermometer', category: 'Medical Supplies', form: 'Medical Device', dosage: '1 device', price: 200, manufacturer: 'Hicks', section: 'Section E4 - Medical Devices & Accessories' },
-    { id: 'device-hansaplast-bandage', code: 'MED-2023', name: 'Hansaplast Cotton Crepe Bandage', genericName: 'Cotton crepe bandage', category: 'Medical Supplies', form: 'Bandage', dosage: '10cm × 4m', price: 230, manufacturer: 'Hansaplast', section: 'Section E4 - Medical Devices & Accessories' },
-    { id: 'device-dynamik-tape', code: 'MED-2024', name: 'Dynamik Kinesiology Sports Recovery Tape', genericName: 'Kinesiology sports tape', category: 'Medical Supplies', form: 'Tape', dosage: '1 roll', price: 375, manufacturer: 'Dynamik', section: 'Section E4 - Medical Devices & Accessories' },
-    { id: 'device-flamingo-gel-bag', code: 'MED-2025', name: 'Flamingo Orthopaedic Heating Gel Bag', genericName: 'Orthopaedic heating gel bag', category: 'Medical Supplies', form: 'Medical Device', dosage: '1 bag', price: 425, manufacturer: 'Flamingo', section: 'Section E4 - Medical Devices & Accessories' },
+    { id: 'skin-skarfix-plus', code: 'MED-2001', name: 'Fixderma Skarfix-Plus Hyperpigmentation Cream', genericName: 'Skarfix-Plus cream', category: 'Dermatology & Topicals', form: 'Cream', dosage: '15g', price: 235, manufacturer: 'Fixderma', section: 'Section E1 - Dermatology & Skin Care' },
+    { id: 'skin-excela-moisturiser', code: 'MED-2002', name: 'Cipla Excela Moisturiser', genericName: 'Excela moisturiser', category: 'Dermatology & Topicals', form: 'Cream', dosage: '50g', price: 501, manufacturer: 'Cipla', section: 'Section E1 - Dermatology & Skin Care' },
+    { id: 'skin-minimalist-vitamin-c', code: 'MED-2003', name: 'Minimalist 10% Vitamin C Face Serum', genericName: 'Vitamin C face serum', category: 'Dermatology & Topicals', form: 'Serum', dosage: '30ml', price: 699, manufacturer: 'Minimalist', section: 'Section E1 - Dermatology & Skin Care' },
+    { id: 'skin-cetaphil-cream', code: 'MED-2004', name: 'Cetaphil Moisturising Cream', genericName: 'Moisturising cream', category: 'Dermatology & Topicals', form: 'Cream', dosage: '50g', price: 499, manufacturer: 'Cetaphil', section: 'Section E1 - Dermatology & Skin Care' },
+    { id: 'skin-acmist-cream', code: 'MED-2005', name: 'Brinton Acmist Moisturising Cream', genericName: 'Acmist moisturising gel', category: 'Dermatology & Topicals', form: 'Gel', dosage: '50g', price: 427, manufacturer: 'Brinton', section: 'Section E1 - Dermatology & Skin Care' },
+    { id: 'wash-bodywise-benzoyl', code: 'MED-2006', name: 'Be Bodywise 2.5% Benzoyl Peroxide Body Wash', genericName: 'Benzoyl peroxide body wash', category: 'Dermatology & Topicals', form: 'Body Wash', dosage: '250ml', price: 349, manufacturer: 'Be Bodywise', section: 'Section E1 - Dermatology & Skin Care' },
+    { id: 'wash-chemist-play', code: 'MED-2007', name: 'Chemist At Play 4% Exfoliating Body Wash', genericName: 'Exfoliating body wash', category: 'Dermatology & Topicals', form: 'Body Wash', dosage: '236ml', price: 399, manufacturer: 'Chemist At Play', section: 'Section E1 - Dermatology & Skin Care' },
+    { id: 'wash-dermaco-salicylic', code: 'MED-2008', name: 'The Derma Co 1% Salicylic Acid Exfoliating Wash', genericName: 'Salicylic acid exfoliating wash', category: 'Dermatology & Topicals', form: 'Body Wash', dosage: '250ml', price: 349, manufacturer: 'The Derma Co', section: 'Section E1 - Dermatology & Skin Care' },
+    { id: 'soap-ketocip', code: 'MED-2009', name: 'Ketocip Ketoconazole Medicated Soap', genericName: 'Ketoconazole soap', category: 'Dermatology & Topicals', form: 'Soap', dosage: '75g', price: 142, manufacturer: 'Cipla', section: 'Section E1 - Dermatology & Skin Care' },
+    { id: 'soap-skinology', code: 'MED-2010', name: 'Skinology Prickly Heat Medicated Soap', genericName: 'Prickly heat soap', category: 'Dermatology & Topicals', form: 'Soap', dosage: '75g', price: 120, manufacturer: 'Skinology', section: 'Section E1 - Dermatology & Skin Care' },
+    { id: 'medicine-volini-gel', code: 'MED-2011', name: 'Volini Pain Relief Gel', genericName: 'Pain relief gel', category: 'Pain Relievers & Analgesics', form: 'Gel', dosage: '75g', price: 272, manufacturer: 'Volini', section: 'Section E2 - Pain Relief & OTC' },
+    { id: 'medicine-liv52-ds', code: 'MED-2012', name: 'Himalaya Liv.52 DS Tablets', genericName: 'Liv.52 DS tablets', category: 'Vitamins & Supplements', form: 'Tablet', dosage: '60 tablets', price: 281, manufacturer: 'Himalaya', section: 'Section E3 - Vitamins & Nutrition' },
+    { id: 'medicine-zincovit', code: 'MED-2013', name: 'Zincovit Tablets', genericName: 'Multivitamin and mineral tablets', category: 'Vitamins & Supplements', form: 'Tablet', dosage: '15 tablets', price: 108, manufacturer: 'Apex Laboratories', section: 'Section E3 - Vitamins & Nutrition' },
+    { id: 'medicine-dolo-650', code: 'MED-2014', name: 'Dolo 650 Tablets', genericName: 'Paracetamol tablets', category: 'Pain Relievers & Analgesics', form: 'Tablet', dosage: '15 tablets × 650mg', price: 32.28, manufacturer: 'Micro Labs', section: 'Section E2 - Pain Relief & OTC' },
+    { id: 'medicine-electral-ors', code: 'MED-2015', name: 'Electral ORS Powder', genericName: 'Oral rehydration salts', category: 'Gastrointestinal Care', form: 'Sachet', dosage: '21.8g sachet', price: 23, manufacturer: 'FDC Limited', section: 'Section E2 - Pain Relief & OTC' },
+    { id: 'nutrition-ritebite-fruit-nut', code: 'MED-2016', name: 'RiteBite Max Protein Daily Fruit & Nut Bar', genericName: 'Fruit and nut protein bar', category: 'Vitamins & Supplements', form: 'Bar', dosage: 'Pack of 6 bars', price: 480, manufacturer: 'RiteBite', section: 'Section E3 - Vitamins & Nutrition' },
+    { id: 'nutrition-yogabar-blueberry', code: 'MED-2017', name: 'Yoga Bar Blueberry Blast Daily Protein Bar', genericName: 'Blueberry protein bar', category: 'Vitamins & Supplements', form: 'Bar', dosage: 'Pack of 6 bars', price: 420, manufacturer: 'Yoga Bar', section: 'Section E3 - Vitamins & Nutrition' },
+    { id: 'nutrition-muscleblaze-bar', code: 'MED-2018', name: 'MuscleBlaze Fuel One Protein Bar', genericName: 'Protein bar', category: 'Vitamins & Supplements', form: 'Bar', dosage: 'Pack of 6 bars', price: 440, manufacturer: 'MuscleBlaze', section: 'Section E3 - Vitamins & Nutrition' },
+    { id: 'nutrition-amul-lassi', code: 'MED-2019', name: 'Amul High Protein Lassi', genericName: 'High-protein lassi', category: 'Vitamins & Supplements', form: 'Drink', dosage: '200ml tetra pack × 4', price: 120, manufacturer: 'Amul', section: 'Section E3 - Vitamins & Nutrition' },
+    { id: 'nutrition-ensure-drink', code: 'MED-2020', name: 'Ensure High Protein Drink', genericName: 'High-protein nutrition drink', category: 'Vitamins & Supplements', form: 'Drink', dosage: '200ml bottle', price: 130, manufacturer: 'Ensure', section: 'Section E3 - Vitamins & Nutrition' },
+    { id: 'device-morepen-thermometer', code: 'MED-2021', name: 'Dr. Morepen DigiClassic Digital Thermometer', genericName: 'Digital thermometer', category: 'Medical Supplies', form: 'Medical Device', dosage: '1 device', price: 150, manufacturer: 'Dr. Morepen', section: 'Section E4 - Medical Devices & Accessories' },
+    { id: 'device-hicks-thermometer', code: 'MED-2022', name: 'Hicks Digital Waterproof Thermometer', genericName: 'Waterproof digital thermometer', category: 'Medical Supplies', form: 'Medical Device', dosage: '1 device', price: 220, manufacturer: 'Hicks', section: 'Section E4 - Medical Devices & Accessories' },
+    { id: 'device-hansaplast-bandage', code: 'MED-2023', name: 'Hansaplast Cotton Crepe Bandage', genericName: 'Cotton crepe bandage', category: 'Medical Supplies', form: 'Bandage', dosage: '10cm × 4m', price: 330, manufacturer: 'Hansaplast', section: 'Section E4 - Medical Devices & Accessories' },
+    { id: 'device-dynamik-tape', code: 'MED-2024', name: 'Dynamik Kinesiology Sports Recovery Tape', genericName: 'Kinesiology sports tape', category: 'Medical Supplies', form: 'Tape', dosage: '1 roll', price: 399, manufacturer: 'Dynamik', section: 'Section E4 - Medical Devices & Accessories' },
+    { id: 'device-flamingo-gel-bag', code: 'MED-2025', name: 'Flamingo Orthopaedic Heating Gel Bag', genericName: 'Orthopaedic heating gel bag', category: 'Medical Supplies', form: 'Medical Device', dosage: '1 bag', price: 450, manufacturer: 'Flamingo', section: 'Section E4 - Medical Devices & Accessories' },
   ]),
 ];
+
+export const addSampleMedicineImages = (medicines: Medicine[]): Medicine[] => {
+  const sampleImages = new Map(INITIAL_PRODUCTS.map((medicine) => [medicine.id, medicine.image]));
+  return medicines.map((medicine) => ({
+    ...medicine,
+    image: medicine.image || sampleImages.get(medicine.id),
+  }));
+};
 
 export const ADDITIONAL_STOCK_PRODUCTS = INITIAL_PRODUCTS.filter((medicine) => /^MED-20(?:0[1-9]|1[0-9]|2[0-5])$/.test(medicine.code));
 
