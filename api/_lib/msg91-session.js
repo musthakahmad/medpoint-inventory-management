@@ -61,7 +61,17 @@ async function findOrCreateCustomer(admin, identifier, password) {
   if (user) {
     const { data: membership, error: membershipError } = await admin.from('workspace_members')
       .select('user_id').eq('user_id', user.id).limit(1);
-    if (membershipError) throw new Error('Could not check account access safely. Please try again later.');
+    if (membershipError) {
+      // Keep the access check fail-closed, but record enough non-secret detail
+      // in Vercel Function Logs to identify a missing table, permissions issue,
+      // or invalid server key without exposing database internals to customers.
+      console.error('MSG91 customer workspace membership check failed', {
+        code: membershipError.code || 'unknown',
+        status: membershipError.status || null,
+        message: membershipError.message || 'No database error message returned',
+      });
+      throw new Error('Customer access could not be verified. In Supabase, confirm the public.workspace_members table exists (apply SUPABASE_SETUP.sql if needed). In Vercel, confirm SUPABASE_SERVICE_ROLE_KEY is the server service_role key, then redeploy.');
+    }
     if (membership?.length || (user.user_metadata?.account_type && user.user_metadata.account_type !== 'customer')) {
       throw new Error('This contact belongs to a staff or owner account. Please use a customer contact number or email.');
     }
@@ -79,7 +89,14 @@ async function findOrCreateCustomer(admin, identifier, password) {
       if (!user) throw new Error('Could not create the customer account.');
       const { data: membership, error: membershipError } = await admin.from('workspace_members')
         .select('user_id').eq('user_id', user.id).limit(1);
-      if (membershipError) throw new Error('Could not check account access safely. Please try again later.');
+      if (membershipError) {
+        console.error('MSG91 customer workspace membership check failed after account creation race', {
+          code: membershipError.code || 'unknown',
+          status: membershipError.status || null,
+          message: membershipError.message || 'No database error message returned',
+        });
+        throw new Error('Customer access could not be verified. In Supabase, confirm the public.workspace_members table exists (apply SUPABASE_SETUP.sql if needed). In Vercel, confirm SUPABASE_SERVICE_ROLE_KEY is the server service_role key, then redeploy.');
+      }
       if (membership?.length || (user.user_metadata?.account_type && user.user_metadata.account_type !== 'customer')) throw new Error('This contact belongs to a staff or owner account.');
     } else user = data.user;
   }
