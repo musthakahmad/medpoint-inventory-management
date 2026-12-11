@@ -2,27 +2,29 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Cross, Minus, Plus, Search, ShoppingBag, ShieldCheck, Trash2, HeartPulse, User, X, Pill, Sparkles, Droplets, Smile, Stethoscope, LayoutGrid, MapPin, Truck, Clock3, Dumbbell, MessageCircle, Send, Bot } from 'lucide-react';
 import { DEMO_CATALOG_PRICES, INITIAL_PRODUCTS, PHARMACY_ADDRESS } from '../data/mockData';
 import { customerSupabase } from '../lib/supabase';
+import { createMsg91OtpCore, type Msg91OtpCore, type Msg91OtpState, type Msg91ResendOption } from '../lib/msg91Otp';
+import { msg91WidgetConfig } from '../lib/msg91Widget';
 
-const customerAuthErrorMessage = (message: string, action: 'send' | 'verify') => {
-  const normalized = message.toLowerCase();
-  if (normalized.includes('unsupported phone provider') || normalized.includes('unable to get sms provider') || normalized.includes('phone provider is not configured')) {
-    return 'Supabase has no SMS provider configured. In Supabase, open Authentication → Sign In / Providers → Phone, enable phone sign-in, choose a supported SMS provider, add its account credentials, and save. Then try again.';
-  }
-  if (normalized.includes('invalid phone') || normalized.includes('phone number')) {
-    return 'Enter a valid phone number with country code, for example +91 98765 43210.';
-  }
-  if (normalized.includes('rate limit') || normalized.includes('too many')) {
-    return 'Too many code requests. Wait a minute, then try again.';
-  }
-  if (normalized.includes('failed to fetch') || normalized.includes('network')) {
-    return 'MedPoint could not reach Supabase. Check your internet connection and try again.';
-  }
-  if (action === 'verify' && (normalized.includes('token') || normalized.includes('otp') || normalized.includes('expired'))) {
-    return 'That code is incorrect or expired. Check the latest SMS code and try again, or request a new code.';
-  }
-  return action === 'send'
-    ? `We couldn't send the code. ${message}`
-    : `We couldn't verify the code. ${message}`;
+const normalizeCustomerPhone = (value: string) => {
+  const trimmed = value.trim();
+  const compact = trimmed.replace(/[\s()-]/g, '');
+  if (/^\d{10}$/.test(compact)) return `+91${compact}`;
+  if (/^91\d{10}$/.test(compact)) return `+${compact}`;
+  return compact;
+};
+
+const verifiedAccessToken = (payload: Record<string, unknown>) => {
+  const message = typeof payload.message === 'string' ? payload.message : '';
+  const data = payload.data && typeof payload.data === 'object' ? payload.data as Record<string, unknown> : {};
+  const token = payload['access-token'] || payload.access_token || payload.accessToken
+    || data['access-token'] || data.access_token || data.accessToken
+    || (message.startsWith('eyJ') ? message : '');
+  return typeof token === 'string' ? token : '';
+};
+
+const removeCaptchaResidue = (container: HTMLDivElement | null) => {
+  container?.replaceChildren();
+  document.querySelectorAll('.grecaptcha-badge, .h-captcha iframe, iframe[src*="recaptcha"], iframe[src*="hcaptcha"]').forEach((node) => node.remove());
 };
 
 type Category = 'Medicines' | 'Personal care' | 'Baby care' | 'Hair care' | 'Oral care' | 'Medical supplies' | 'Health devices' | 'Vitamins & nutrition' | 'Protein';
@@ -230,9 +232,18 @@ export const CustomerShop: React.FC = () => {
   const [showLogin, setShowLogin] = useState(false);
   const [showCheckout, setShowCheckout] = useState(false);
   const [loginForCheckout, setLoginForCheckout] = useState(false);
-  const [otpSent, setOtpSent] = useState(false);
   const [otp, setOtp] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
+  const [customerEmail, setCustomerEmail] = useState('');
+  const [otpIdentifier, setOtpIdentifier] = useState('');
+  const [otpMethod, setOtpMethod] = useState<'mobile' | 'email'>('mobile');
+  const [msg91State, setMsg91State] = useState<Msg91OtpState | null>(null);
+  const [resendUi, setResendUi] = useState<{ status: 'idle' | 'sending' | 'sent' | 'failed'; channel: string }>({ status: 'idle', channel: '' });
+  const [cachedResendOptions, setCachedResendOptions] = useState<Msg91ResendOption[]>([]);
+  const otpCoreRef = useRef<Msg91OtpCore | null>(null);
+  const captchaContainerRef = useRef<HTMLDivElement>(null);
+  const loginForCheckoutRef = useRef(loginForCheckout);
+  loginForCheckoutRef.current = loginForCheckout;
   const [customerName, setCustomerName] = useState('');
   const [deliveryAddress, setDeliveryAddress] = useState('');
   const [deliveryCity, setDeliveryCity] = useState('');
@@ -291,20 +302,104 @@ export const CustomerShop: React.FC = () => {
     if (!customerSupabase) return;
     let live = true;
     customerSupabase.auth.getSession().then(({ data, error }) => {
-      if (!live || error || !data.session?.user.phone) return;
-      setCustomerPhone(data.session.user.phone);
+      const user = data.session?.user;
+      if (!live || error || user?.user_metadata?.account_type !== 'customer') return;
+      if (user.phone) setCustomerPhone(user.phone);
+      if (user.email) setCustomerEmail(user.email);
       setSignedIn(true);
     });
     const { data: { subscription } } = customerSupabase.auth.onAuthStateChange((_event, session) => {
       if (!live) return;
-      setSignedIn(Boolean(session?.user.phone));
-      if (session?.user.phone) setCustomerPhone(session.user.phone);
+      const user = session?.user;
+      const isCustomer = user?.user_metadata?.account_type === 'customer';
+      setSignedIn(Boolean(isCustomer));
+      if (isCustomer && user?.phone) setCustomerPhone(user.phone);
+      if (isCustomer && user?.email) setCustomerEmail(user.email);
     });
     return () => {
       live = false;
       subscription.unsubscribe();
     };
   }, []);
+  useEffect(() => {
+    if (!showLogin) return;
+    let active = true;
+    let widget: Msg91OtpCore | null = null;
+    let initialMethodApplied = false;
+    setOtp('');
+    setOtpIdentifier('');
+    setMsg91State(null);
+    setAuthMessage('');
+    setResendUi({ status: 'idle', channel: '' });
+    setCachedResendOptions([]);
+    try {
+      widget = createMsg91OtpCore({
+        ...msg91WidgetConfig,
+        captchaContainer: () => captchaContainerRef.current,
+        onChange: (next: Msg91OtpState) => {
+          if (!active) return;
+          setMsg91State({ ...next, resend: { ...next.resend, options: [...next.resend.options] } });
+          if (next.resend.options?.length) setCachedResendOptions([...next.resend.options]);
+          if (next.error) setAuthMessage(next.error);
+          if (next.settings && !initialMethodApplied) {
+            initialMethodApplied = true;
+            setOtpMethod(next.settings.defaultMethod);
+          }
+        },
+        onFailure: (failure: { message?: string; closeByUser?: boolean }) => {
+          if (active && !failure.closeByUser && failure.message) setAuthMessage(failure.message);
+        },
+        onSuccess: (payload: Record<string, unknown>) => {
+          // The core has already verified the OTP and torn down its captcha. Clear provider UI now,
+          // before the server-side access-token validation or Supabase session exchange begins.
+          removeCaptchaResidue(captchaContainerRef.current);
+          void (async () => {
+            const accessToken = verifiedAccessToken(payload);
+            if (!accessToken || !customerSupabase) {
+              setAuthMessage('MSG91 verified the request but did not return a usable session token. Please try again.');
+              return;
+            }
+            setAuthBusy(true);
+            setAuthMessage('Verification complete. Starting your secure customer session…');
+            try {
+              const response = await fetch('/api/msg91/session', {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ accessToken }),
+              });
+              const result = await response.json().catch(() => ({}));
+              if (!response.ok) throw new Error(result.error || 'Could not start your customer session.');
+              const { error } = await customerSupabase.auth.setSession({ access_token: result.access_token, refresh_token: result.refresh_token });
+              if (error) throw error;
+              const phone = String(result.user?.phone || '');
+              const email = String(result.user?.email || '');
+              if (phone) setCustomerPhone(phone);
+              if (email) setCustomerEmail(email);
+              setSignedIn(true);
+              setAuthMessage('');
+              setShowLogin(false);
+              setOtp('');
+              if (loginForCheckoutRef.current) setShowCheckout(true);
+              setLoginForCheckout(false);
+            } catch (error) {
+              setAuthMessage(error instanceof Error ? error.message : 'Could not finish customer sign-in.');
+            } finally {
+              setAuthBusy(false);
+            }
+          })();
+        },
+      });
+      otpCoreRef.current = widget;
+      void widget.load();
+    } catch (error) {
+      setAuthMessage(error instanceof Error ? error.message : 'Could not start MSG91 verification.');
+    }
+    return () => {
+      active = false;
+      if (otpCoreRef.current === widget) otpCoreRef.current = null;
+      widget?.destroy();
+      removeCaptchaResidue(captchaContainerRef.current);
+    };
+  }, [showLogin]);
   useEffect(() => {
     const client = customerSupabase;
     if (!client || !submittedOrder) return;
@@ -331,6 +426,11 @@ export const CustomerShop: React.FC = () => {
       setOrderMessage('Add products to your basket before placing an order.');
       return;
     }
+    const orderPhone = normalizeCustomerPhone(customerPhone);
+    if (!/^\+[1-9]\d{7,14}$/.test(orderPhone)) {
+      setOrderMessage('Enter a valid mobile number so the pharmacy can contact you about this order.');
+      return;
+    }
     if (cart.some((line) => line.product.requiresPrescription) && !prescriptionFile) {
       setOrderMessage('Upload a valid prescription before requesting prescription-only medicines.');
       return;
@@ -352,7 +452,7 @@ export const CustomerShop: React.FC = () => {
       }
       const { data, error } = await customerSupabase.rpc('submit_customer_order_with_options', {
         customer_name_input: customerName.trim(),
-        customer_phone_input: customerPhone,
+        customer_phone_input: orderPhone,
         fulfillment_method_input: fulfillmentMethod,
         prescription_path_input: prescriptionPath,
         delivery_address_input: fulfillmentMethod === 'delivery' ? deliveryAddress.trim() : 'Customer pickup at MedPoint Pharmacy',
@@ -448,6 +548,13 @@ export const CustomerShop: React.FC = () => {
     }
     setAlternativeBusy(null);
   };
+  const closeCustomerLogin = () => {
+    otpCoreRef.current?.close();
+    otpCoreRef.current = null;
+    removeCaptchaResidue(captchaContainerRef.current);
+    setShowLogin(false);
+    setOtp('');
+  };
   const requestCustomerOtp = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setAuthMessage('');
@@ -455,30 +562,31 @@ export const CustomerShop: React.FC = () => {
       setAuthMessage('Customer sign-in is unavailable because Supabase is not configured for this app.');
       return;
     }
-    const enteredPhone = customerPhone.trim().replace(/[\s()-]/g, '');
-    const normalizedPhone = /^\d{10}$/.test(enteredPhone)
-      ? `+91${enteredPhone}`
-      : /^91\d{10}$/.test(enteredPhone)
-        ? `+${enteredPhone}`
-        : enteredPhone;
-    if (!/^\+[1-9]\d{7,14}$/.test(normalizedPhone)) {
-      setAuthMessage('Enter a valid phone number with country code, for example +91 98765 43210.');
+    const identifier = otpMethod === 'mobile' ? normalizeCustomerPhone(otpIdentifier) : otpIdentifier.trim().toLowerCase();
+    if (otpMethod === 'mobile' && !/^\+[1-9]\d{7,14}$/.test(identifier)) {
+      setAuthMessage('Enter a valid mobile number with country code, for example +91 98765 43210.');
+      return;
+    }
+    if (otpMethod === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(identifier)) {
+      setAuthMessage('Enter a valid email address.');
+      return;
+    }
+    const widget = otpCoreRef.current;
+    if (!widget || !msg91State?.settings) {
+      setAuthMessage('Loading secure verification settings. Please wait a moment and try again.');
       return;
     }
     setAuthBusy(true);
     try {
-      const { error } = await customerSupabase.auth.signInWithOtp({
-        phone: normalizedPhone,
-        options: { data: { account_type: 'customer' } },
-      });
-      if (error) {
-        setAuthMessage(customerAuthErrorMessage(error.message, 'send'));
-        return;
-      }
-      setCustomerPhone(normalizedPhone);
-      setOtpSent(true);
+      if (otpMethod === 'mobile') setCustomerPhone(identifier);
+      else setCustomerEmail(identifier);
+      setOtpIdentifier(identifier);
+      const result = await widget.send(identifier);
+      if (!result.sent && result.reason === 'captcha-pending') setAuthMessage('Complete the captcha above to send your verification.');
+      else if (!result.sent && result.reason !== 'busy') setAuthMessage(widget.getState().error || 'The verification could not be sent. Please try again.');
+      if (result.sent) setResendUi({ status: 'idle', channel: '' });
     } catch (error) {
-      setAuthMessage(customerAuthErrorMessage(error instanceof Error ? error.message : 'Network error', 'send'));
+      setAuthMessage(error instanceof Error ? error.message : 'Could not send verification. Check your connection and try again.');
     } finally {
       setAuthBusy(false);
     }
@@ -486,27 +594,36 @@ export const CustomerShop: React.FC = () => {
   const verifyCustomerOtp = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setAuthMessage('');
-    if (!customerSupabase) return;
+    if (!otpCoreRef.current || !msg91State?.settings) return;
+    if (otp.length !== msg91State.settings.otpLength) {
+      setAuthMessage(`Enter the ${msg91State.settings.otpLength}-digit code.`);
+      return;
+    }
     setAuthBusy(true);
     try {
-      const { error } = await customerSupabase.auth.verifyOtp({ phone: customerPhone, token: otp, type: 'sms' });
-      if (error) {
-        setAuthMessage(customerAuthErrorMessage(error.message, 'verify'));
-        return;
-      }
-      setSignedIn(true);
-      setShowLogin(false);
-      setOtpSent(false);
-      setOtp('');
-      if (loginForCheckout) {
-        setShowCart(false);
-        setShowCheckout(true);
-      }
-      setLoginForCheckout(false);
+      const result = await otpCoreRef.current.verify(otp);
+      if (!result.verified) setAuthMessage(otpCoreRef.current?.getState().error || 'That code could not be verified. Try again or request another code.');
     } catch (error) {
-      setAuthMessage(customerAuthErrorMessage(error instanceof Error ? error.message : 'Network error', 'verify'));
+      setAuthMessage(error instanceof Error ? error.message : 'Could not verify the code. Check your connection and try again.');
     } finally {
       setAuthBusy(false);
+    }
+  };
+  const retryCustomerOtp = async (option: Msg91ResendOption) => {
+    const widget = otpCoreRef.current;
+    if (!widget || !msg91State || msg91State.verifyLocked || msg91State.resend.hidden) return;
+    setCachedResendOptions((previous) => previous.length ? previous : [...msg91State.resend.options]);
+    setResendUi({ status: 'sending', channel: option.name });
+    setAuthMessage('');
+    const result = await widget.retry(option.channel);
+    const latest = widget.getState();
+    if (result.resent) {
+      setResendUi({ status: 'sent', channel: option.name });
+      setAuthMessage('');
+    } else {
+      setResendUi({ status: 'failed', channel: option.name });
+      setAuthMessage(latest.error || 'MSG91 could not resend the verification. Please choose a resend option to try again.');
+      if (latest.verifyLocked || latest.resend.hidden) setCachedResendOptions([]);
     }
   };
   const products = useMemo<ShopProduct[]>(() => {
@@ -585,6 +702,12 @@ export const CustomerShop: React.FC = () => {
   const updateQuantity = (productId: string, delta: number) => setCart((previous) => previous
     .map((line) => line.product.id === productId ? { ...line, quantity: line.quantity + delta } : line)
     .filter((line) => line.quantity > 0));
+  const otpSettings = msg91State?.settings;
+  const otpStage = msg91State?.phase === 'code';
+  const resendCanRetry = Boolean(otpSettings && msg91State && !msg91State.verifyLocked && !msg91State.resend.hidden && msg91State.resend.used < otpSettings.retryCount);
+  const resendChoices = msg91State?.resend.options.length
+    ? msg91State.resend.options
+    : resendUi.status === 'failed' && resendCanRetry ? cachedResendOptions : [];
 
   return <div className="customer-shop min-h-screen bg-slate-50 text-slate-900">
     <header className="customer-shop-header shop-header-enter sticky top-0 z-20 border-b border-slate-100 bg-white/95 backdrop-blur">
@@ -594,7 +717,7 @@ export const CustomerShop: React.FC = () => {
         <div className="flex items-center gap-2">
           <button type="button" onClick={() => { setPincodeDraft(savedPincode); setPincodeMessage(''); setShowPincodePrompt(true); }} aria-label={savedPincode ? `Change delivery PIN ${savedPincode}` : 'Enter delivery PIN'} className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 py-2.5 text-xs font-semibold text-slate-700 hover:border-teal-300 hover:text-teal-800 sm:gap-2 sm:px-3 sm:text-sm"><MapPin size={16} className="shrink-0 text-teal-700"/><span>{savedPincode ? savedPincode : 'Enter PIN'}</span>{savedPincode && <span className={`hidden rounded-full px-2 py-0.5 text-[10px] sm:inline ${savedPincode === '574239' ? 'bg-emerald-50 text-emerald-800' : 'bg-amber-50 text-amber-800'}`}>{savedPincode === '574239' ? 'Delivery' : 'Pickup'}</span>}</button>
           {signedIn && <button onClick={() => void loadOrderHistory()} className="rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-semibold text-slate-700 hover:border-teal-300 hover:text-teal-800">My orders</button>}
-          <button onClick={() => { setLoginForCheckout(false); setOtpSent(false); setOtp(''); setAuthMessage(''); setShowLogin(true); }} className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-semibold text-slate-700 hover:border-teal-300 hover:text-teal-800"><User size={17}/><span className="hidden sm:inline">{signedIn ? customerPhone : 'Login'}</span></button>
+          <button onClick={() => { setLoginForCheckout(false); setOtp(''); setAuthMessage(''); setShowLogin(true); }} className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-semibold text-slate-700 hover:border-teal-300 hover:text-teal-800"><User size={17}/><span className="hidden sm:inline">{signedIn ? (customerPhone || customerEmail || 'Account') : 'Login'}</span></button>
           <button aria-label={`Open basket, ${itemCount} items`} onClick={() => setShowCart(!showCart)} className="relative inline-flex items-center gap-2 rounded-xl bg-teal-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-teal-800"><ShoppingBag size={17}/><span className="shop-action-label">Basket</span><span className="rounded-full bg-white/20 px-1.5 text-xs">{itemCount}</span></button>
         </div>
       </div>
@@ -676,35 +799,56 @@ export const CustomerShop: React.FC = () => {
     {showCart && <div className="shop-overlay-enter fixed inset-0 z-40 flex justify-end bg-slate-900/40" onMouseDown={(event) => { if (event.target === event.currentTarget) setShowCart(false); }}>
       <aside className="shop-cart-panel-enter flex h-full w-full max-w-md flex-col bg-white shadow-2xl"><div className="flex items-center justify-between border-b border-slate-200 p-5"><div><h2 className="font-semibold text-slate-900">Your basket</h2><p className="mt-1 text-xs text-slate-500">{cart.length} item type(s)</p></div><button onClick={() => setShowCart(false)} className="rounded-lg px-3 py-2 text-sm text-slate-600 hover:bg-slate-100">Close</button></div>
         <div className="flex-1 space-y-3 overflow-y-auto p-5">{cart.length === 0 ? <p className="py-8 text-center text-sm text-slate-500">Your basket is empty.</p> : cart.map((line) => <div key={line.product.id} className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 p-3"><div className="min-w-0"><p className="truncate text-sm font-semibold text-slate-900">{line.product.name}</p><p className="mt-1 text-xs text-slate-500">₹{line.product.price.toFixed(2)} {line.product.category === 'Medicines' ? 'per pack' : 'each'}</p><p className="text-xs text-slate-500">Quantity: {line.quantity} {line.product.category === 'Medicines' ? 'pack(s)' : 'item(s)'}</p></div><div className="flex items-center gap-2"><button aria-label="Remove one" onClick={() => updateQuantity(line.product.id, -1)} className="rounded-md border p-1"><Minus size={14}/></button><span className="w-4 text-center text-sm">{line.quantity}</span><button aria-label="Add one" onClick={() => updateQuantity(line.product.id, 1)} className="rounded-md border p-1"><Plus size={14}/></button><button aria-label="Remove item" onClick={() => setCart((previous) => previous.filter((item) => item.product.id !== line.product.id))} className="ml-1 p-1 text-rose-600"><Trash2 size={15}/></button></div></div>)}</div>
-        <div className="space-y-3 border-t border-slate-200 p-5"><div className="flex justify-between font-semibold text-slate-900"><span>Estimated total</span><span>₹{total.toFixed(2)}</span></div><button disabled={cart.length === 0} onClick={() => { setShowCart(false); if (signedIn) setShowCheckout(true); else { setLoginForCheckout(true); setShowLogin(true); } }} className="w-full rounded-xl bg-teal-700 px-4 py-3 text-sm font-semibold text-white hover:bg-teal-800 disabled:cursor-not-allowed disabled:bg-slate-300">{signedIn ? 'Continue to checkout' : 'Login to continue'}</button><p className="text-xs leading-5 text-slate-500">Phone sign-in requires Supabase Phone Auth. Order requests are stored securely and remain pending until pharmacy staff confirm them. Product availability and prices are reviewed by staff.</p></div>
+        <div className="space-y-3 border-t border-slate-200 p-5"><div className="flex justify-between font-semibold text-slate-900"><span>Estimated total</span><span>₹{total.toFixed(2)}</span></div><button disabled={cart.length === 0} onClick={() => { setShowCart(false); if (signedIn) setShowCheckout(true); else { setLoginForCheckout(true); setShowLogin(true); } }} className="w-full rounded-xl bg-teal-700 px-4 py-3 text-sm font-semibold text-white hover:bg-teal-800 disabled:cursor-not-allowed disabled:bg-slate-300">{signedIn ? 'Continue to checkout' : 'Login to continue'}</button><p className="text-xs leading-5 text-slate-500">Verify your phone or email securely through MSG91. Order requests are stored securely and remain pending until pharmacy staff confirm them.</p></div>
       </aside>
     </div>}
-    {showLogin && <div className="shop-overlay-enter fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) setShowLogin(false); }}>
-      <section role="dialog" aria-modal="true" aria-labelledby="customer-login-title" className="shop-modal-enter relative w-full max-w-xl rounded-[22px] bg-white px-6 pb-7 pt-12 shadow-2xl sm:px-12 sm:pb-10 sm:pt-16">
-        <button aria-label="Close login" onClick={() => setShowLogin(false)} className="absolute right-5 top-5 rounded-full p-2 text-slate-500 transition hover:bg-slate-100 hover:text-slate-900"><X size={23}/></button>
-        <p className="text-base text-slate-700">Hello User,</p>
-        <h2 id="customer-login-title" className="mt-2 text-2xl font-semibold tracking-tight text-slate-950 sm:text-[32px]">Welcome to MedPoint</h2>
-        <p className="mt-4 text-sm text-slate-600">{otpSent ? `Enter the one-time code sent to ${customerPhone}.` : 'Login with your mobile number'}</p>
-        {!otpSent ? <form onSubmit={requestCustomerOtp} className="mt-6 space-y-5">
-          <label className="block text-sm font-medium text-slate-700">Mobile Number<input required type="tel" value={customerPhone} onChange={(event) => setCustomerPhone(event.target.value)} autoComplete="tel" placeholder="+91 98765 43210" className="mt-2 w-full rounded-lg border border-slate-300 px-4 py-3.5 !text-black caret-black outline-none placeholder:text-slate-400 focus:border-teal-600 focus:ring-2 focus:ring-teal-100"/></label>
-          {authMessage && <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">{authMessage}</p>}
-          <button type="submit" disabled={authBusy} className="w-full rounded-full bg-teal-700 px-5 py-3.5 font-semibold text-white shadow-sm transition hover:bg-teal-800 disabled:cursor-wait disabled:opacity-60">{authBusy ? 'Sending…' : 'Send OTP'}</button>
-          <p className="text-center text-xs text-slate-500">We’ll send a one-time verification code by SMS.</p>
-        </form> : <form onSubmit={verifyCustomerOtp} className="mt-6 space-y-4">
-          <label className="block text-sm font-medium text-slate-700">One-time password<input required type="text" inputMode="numeric" pattern="[0-9]{6}" maxLength={6} value={otp} onChange={(event) => setOtp(event.target.value.replace(/\D/g, '').slice(0, 6))} autoComplete="one-time-code" placeholder="Enter 6-digit OTP" className="mt-2 w-full rounded-lg border border-slate-300 px-4 py-3.5 !text-black caret-black tracking-[0.3em] outline-none placeholder:text-slate-400 focus:border-teal-600 focus:ring-2 focus:ring-teal-100"/></label>
-          {authMessage && <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">{authMessage}</p>}
-          <button type="submit" disabled={authBusy} className="w-full rounded-full bg-teal-700 px-5 py-3.5 font-semibold text-white shadow-sm transition hover:bg-teal-800 disabled:cursor-wait disabled:opacity-60">{authBusy ? 'Verifying…' : 'Verify and continue'}</button>
-          <button type="button" disabled={authBusy} onClick={() => { setOtpSent(false); setAuthMessage(''); }} className="w-full py-2 text-sm font-semibold text-slate-600 hover:text-teal-800">Change mobile number</button>
+    {showLogin && <div className="shop-overlay-enter fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4 backdrop-blur-sm" onMouseDown={(event) => { if (event.target === event.currentTarget) closeCustomerLogin(); }}>
+      <section role="dialog" aria-modal="true" aria-labelledby="customer-login-title" className="shop-modal-enter relative w-full max-w-md rounded-[26px] border border-white/10 bg-[#111b18] px-6 pb-7 pt-9 text-white shadow-2xl sm:px-9 sm:pb-9">
+        <button aria-label="Close login" onClick={closeCustomerLogin} className="absolute right-4 top-4 rounded-full p-2 text-slate-400 transition hover:bg-white/10 hover:text-white"><X size={22}/></button>
+        <div className="mb-5 flex h-12 w-12 items-center justify-center rounded-2xl bg-[#c8f169] text-[#152018]"><ShieldCheck size={24}/></div>
+        <p className="text-sm font-semibold text-[#c8f169]">SECURE CUSTOMER SIGN-IN</p>
+        <h2 id="customer-login-title" className="mt-2 text-2xl font-semibold tracking-tight text-white sm:text-[30px]">Welcome to MedPoint</h2>
+        <p className="mt-2 text-sm leading-6 text-slate-300">{otpStage && otpSettings?.isMagicLink ? `We sent a secure sign-in link to ${msg91State?.identifier || otpIdentifier}. Open it to continue.` : otpStage ? `Enter the verification code sent to ${msg91State?.identifier || otpIdentifier}.` : 'Verify your contact to continue shopping and place an order.'}</p>
+        {msg91State?.phase === 'loading' && <p role="status" className="mt-5 rounded-xl border border-white/10 bg-white/5 p-3 text-sm text-slate-300">Loading secure verification settings…</p>}
+        {msg91State?.phase === 'load-error' && <p role="alert" className="mt-5 rounded-xl border border-rose-400/30 bg-rose-950/40 p-3 text-sm text-rose-200">{msg91State.error || 'Could not load MSG91 settings. Close and reopen this window to try again.'}</p>}
+        {/* Keep this light-DOM target mounted before load() resolves, as the vendor core renders into it. */}
+        <div ref={captchaContainerRef} hidden={msg91State?.phase !== 'identifier' || !msg91State || msg91State.captcha.provider === 'none'} className="mx-auto mt-4 flex min-h-0 justify-center rounded-xl border border-white/10 bg-white/[0.04] p-3 [&:empty]:hidden"/>
+        {msg91State?.phase === 'identifier' && <form onSubmit={requestCustomerOtp} className="mt-5 space-y-4">
+          {otpSettings?.showMobile && otpSettings.showEmail && <div className="grid grid-cols-2 rounded-xl border border-white/10 bg-black/20 p-1"><button type="button" aria-pressed={otpMethod === 'mobile'} onClick={() => { setOtpMethod('mobile'); setOtpIdentifier(''); setAuthMessage(''); }} className={`rounded-lg px-3 py-2.5 text-sm font-semibold transition ${otpMethod === 'mobile' ? 'bg-[#c8f169] text-[#142018]' : 'text-slate-300 hover:bg-white/5'}`}>Mobile</button><button type="button" aria-pressed={otpMethod === 'email'} onClick={() => { setOtpMethod('email'); setOtpIdentifier(''); setAuthMessage(''); }} className={`rounded-lg px-3 py-2.5 text-sm font-semibold transition ${otpMethod === 'email' ? 'bg-[#c8f169] text-[#142018]' : 'text-slate-300 hover:bg-white/5'}`}>Email</button></div>}
+          <label className="block text-sm font-medium text-slate-200">{otpMethod === 'mobile' ? 'Mobile number' : 'Email address'}<input required type={otpMethod === 'mobile' ? 'tel' : 'email'} value={otpIdentifier} onChange={(event) => setOtpIdentifier(event.target.value)} autoComplete={otpMethod === 'mobile' ? 'tel' : 'email'} placeholder={otpMethod === 'mobile' ? '+91 98765 43210' : 'you@example.com'} className="mt-2 w-full rounded-xl border border-white/15 bg-[#0b1311] px-4 py-3.5 !text-white caret-white outline-none placeholder:text-slate-500 focus:border-[#c8f169] focus:ring-2 focus:ring-[#c8f169]/20"/></label>
+          {msg91State.truecaller.status === 'in-progress' && <p role="status" className="rounded-xl border border-[#c8f169]/25 bg-[#c8f169]/10 p-3 text-sm text-[#e7f5c2]">Checking if Truecaller can verify this number…</p>}
+          {msg91State.captcha.awaitingUser && <p className="text-xs text-slate-300">Complete the security check above to continue.</p>}
+          {authMessage && <p role="alert" className="rounded-xl border border-rose-400/30 bg-rose-950/40 p-3 text-sm text-rose-200">{authMessage}</p>}
+          {msg91State.warnings.map((warning, index) => <p key={index} className="text-xs text-amber-200">{warning}</p>)}
+          <button type="submit" disabled={authBusy || msg91State.busy || !otpSettings} className="w-full rounded-xl bg-[#c8f169] px-5 py-3.5 font-bold text-[#142018] shadow-lg shadow-black/20 transition hover:bg-[#d8ff85] disabled:cursor-wait disabled:opacity-50">{authBusy || msg91State.busy ? 'Please wait…' : 'Send verification'}</button>
+          <p className="text-center text-xs leading-5 text-slate-400">A secure one-time verification will be sent using the method enabled for this shop.</p>
         </form>}
+        {otpStage && <div className="mt-5 space-y-4">
+          {otpSettings?.isMagicLink ? <div className="rounded-xl border border-[#c8f169]/20 bg-[#c8f169]/10 p-4 text-sm leading-6 text-[#e7f5c2]">No code is needed. Follow the sign-in link we sent. You can request another link after the timer ends.</div> : <form onSubmit={verifyCustomerOtp} className="space-y-4">
+            <label className="block text-sm font-medium text-slate-200">One-time code<input required type="text" inputMode="numeric" pattern={`[0-9]{${otpSettings?.otpLength || 1}}`} maxLength={otpSettings?.otpLength || undefined} value={otp} onChange={(event) => setOtp(event.target.value.replace(/\D/g, '').slice(0, otpSettings?.otpLength || 12))} autoComplete="one-time-code" placeholder={`Enter ${otpSettings?.otpLength || ''}-digit code`} className="mt-2 w-full rounded-xl border border-white/15 bg-[#0b1311] px-4 py-3.5 !text-white caret-white text-center text-xl tracking-[0.45em] outline-none placeholder:text-slate-500 placeholder:text-sm placeholder:tracking-normal focus:border-[#c8f169] focus:ring-2 focus:ring-[#c8f169]/20"/></label>
+            {authMessage && resendUi.status !== 'failed' && <p role="alert" className="rounded-xl border border-rose-400/30 bg-rose-950/40 p-3 text-sm text-rose-200">{authMessage}</p>}
+            <button type="submit" disabled={authBusy || msg91State.busy || msg91State.verifyLocked} className="w-full rounded-xl bg-[#c8f169] px-5 py-3.5 font-bold text-[#142018] shadow-lg transition hover:bg-[#d8ff85] disabled:cursor-wait disabled:opacity-50">{authBusy || msg91State.busy ? 'Verifying…' : 'Verify and continue'}</button>
+          </form>}
+          {!otpSettings?.isMagicLink && <button type="button" disabled={authBusy || msg91State.busy} onClick={() => { setOtp(''); setAuthMessage(''); setCachedResendOptions([]); setResendUi({ status: 'idle', channel: '' }); otpCoreRef.current?.load(); }} className="w-full py-1 text-sm font-semibold text-slate-300 hover:text-[#c8f169]">Change contact</button>}
+          {msg91State.verifyLocked && <p role="alert" className="rounded-xl border border-rose-400/30 bg-rose-950/40 p-3 text-sm text-rose-200">Verification is locked after too many attempts. Start again with your contact details.</p>}
+          {resendUi.status === 'sent' && <p role="status" className="text-center text-sm text-[#d8f5a1]">Resent by {resendUi.channel}{msg91State.resend.secondsLeft > 0 ? ` · try again in ${msg91State.resend.secondsLeft}s` : ''}.</p>}
+          {resendUi.status === 'failed' && resendCanRetry && authMessage && <p role="alert" className="rounded-xl border border-rose-400/30 bg-rose-950/40 p-3 text-sm text-rose-200">{authMessage} Choose a resend option to retry.</p>}
+          {msg91State.resend.secondsLeft > 0 && <p className="text-center text-sm text-slate-400">You can request another verification in {msg91State.resend.secondsLeft}s</p>}
+          {msg91State.resend.hidden && <p className="text-center text-xs text-slate-500">No more resend attempts are available for this request.</p>}
+          {msg91State.resend.secondsLeft === 0 && resendCanRetry && resendChoices.length > 0 && <div className="space-y-2"><p className="text-center text-xs font-semibold uppercase tracking-wider text-slate-400">Resend using</p><div className="flex flex-wrap justify-center gap-2">{resendChoices.map((option) => <button key={option.channel} type="button" disabled={authBusy || msg91State.busy || resendUi.status === 'sending'} onClick={() => void retryCustomerOtp(option)} className="rounded-full border border-white/15 bg-white/5 px-4 py-2 text-sm font-semibold text-slate-100 transition hover:border-[#c8f169]/60 hover:bg-[#c8f169]/10 disabled:cursor-wait disabled:opacity-50">{resendUi.status === 'sending' ? 'Sending…' : option.name}</button>)}</div></div>}
+          {authMessage && resendUi.status !== 'failed' && !(otpSettings?.isMagicLink) && <p role="alert" className="rounded-xl border border-rose-400/30 bg-rose-950/40 p-3 text-sm text-rose-200">{authMessage}</p>}
+        </div>}
+        {msg91State?.phase === 'verified' && <div className="mt-5 space-y-3"><p role={authMessage ? 'alert' : 'status'} className={`rounded-xl p-3 text-sm leading-6 ${authMessage ? 'border border-rose-400/30 bg-rose-950/40 text-rose-200' : 'border border-[#c8f169]/20 bg-[#c8f169]/10 text-[#e7f5c2]'}`}>{authMessage || 'Contact verified. Finishing secure sign-in…'}</p>{authMessage && <button type="button" disabled={authBusy} onClick={() => { setOtp(''); setOtpIdentifier(''); setAuthMessage(''); setCachedResendOptions([]); setResendUi({ status: 'idle', channel: '' }); otpCoreRef.current?.load(); }} className="w-full rounded-xl bg-[#c8f169] px-5 py-3 font-bold text-[#142018] disabled:opacity-50">Start again</button>}</div>}
+        {!['loading', 'load-error', 'identifier', 'code', 'verified'].includes(msg91State?.phase || '') && <p role="status" className="mt-5 text-center text-sm text-slate-300">Preparing secure verification…</p>}
       </section>
     </div>}
     {showCheckout && <div className="shop-overlay-enter fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) setShowCheckout(false); }}>
       <section role="dialog" aria-modal="true" aria-labelledby="checkout-title" className="shop-modal-enter w-full max-w-lg rounded-3xl bg-white p-6 shadow-2xl sm:p-8">
-        <div className="flex items-start justify-between"><div><p className="text-xs font-bold uppercase tracking-widest text-teal-700">Place your order</p><h2 id="checkout-title" className="mt-2 text-2xl font-bold text-slate-900">Choose pickup or delivery</h2><p className="mt-1 text-sm text-slate-500">Mobile verified: {customerPhone}</p></div><button aria-label="Close checkout" onClick={() => setShowCheckout(false)} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100"><X size={18}/></button></div>
+        <div className="flex items-start justify-between"><div><p className="text-xs font-bold uppercase tracking-widest text-teal-700">Place your order</p><h2 id="checkout-title" className="mt-2 text-2xl font-bold text-slate-900">Choose pickup or delivery</h2><p className="mt-1 text-sm text-slate-500">Signed in as: {customerPhone || customerEmail}</p></div><button aria-label="Close checkout" onClick={() => setShowCheckout(false)} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100"><X size={18}/></button></div>
         <form onSubmit={submitCustomerOrder}>
         <div className="mt-5 grid grid-cols-2 gap-2 rounded-2xl bg-slate-100 p-1"><button type="button" aria-pressed={fulfillmentMethod === 'pickup'} onClick={() => setFulfillmentMethod('pickup')} className={`rounded-xl px-3 py-3 text-sm font-semibold ${fulfillmentMethod === 'pickup' ? 'bg-white text-teal-800 shadow-sm' : 'text-slate-600'}`}>Pick up at pharmacy</button><button type="button" aria-pressed={fulfillmentMethod === 'delivery'} onClick={() => setFulfillmentMethod('delivery')} className={`rounded-xl px-3 py-3 text-sm font-semibold ${fulfillmentMethod === 'delivery' ? 'bg-white text-teal-800 shadow-sm' : 'text-slate-600'}`}>Home delivery</button></div>
         {cart.some((line) => line.product.requiresPrescription) && <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950"><strong>Prescription review required.</strong> Attach a clear photo or PDF; a pharmacist must review it before confirming these medicines.<label className="mt-2 block text-xs font-semibold">Prescription file (PDF, JPG, PNG or WebP; max 8 MB)<input type="file" accept="application/pdf,image/jpeg,image/png,image/webp" onChange={(event) => { const file = event.target.files?.[0] || null; setPrescriptionFile(file && file.size <= 8 * 1024 * 1024 && ['application/pdf','image/jpeg','image/png','image/webp'].includes(file.type) ? file : null); if (file && (file.size > 8 * 1024 * 1024 || !['application/pdf','image/jpeg','image/png','image/webp'].includes(file.type))) setOrderMessage('Choose a PDF, JPG, PNG or WebP file smaller than 8 MB.'); }} className="mt-1 block w-full rounded-lg border border-amber-300 bg-white p-2 text-xs text-slate-800"/></label>{prescriptionFile && <p className="mt-1 text-xs">Selected: {prescriptionFile.name}</p>}</div>}
-        <div className="mt-4 grid gap-3 sm:grid-cols-2"><label className="text-sm font-medium text-slate-700">Full name<input required value={customerName} onChange={(event) => setCustomerName(event.target.value)} autoComplete="name" placeholder="Name for order" className="mt-1.5 w-full rounded-xl border border-slate-300 px-3 py-2.5 !text-black caret-black outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-100"/></label><label className="text-sm font-medium text-slate-700">Mobile number<input readOnly value={customerPhone} className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 !text-black caret-black"/></label>{fulfillmentMethod === 'delivery' && <><label className="text-sm font-medium text-slate-700 sm:col-span-2">Delivery address<input required value={deliveryAddress} onChange={(event) => setDeliveryAddress(event.target.value)} autoComplete="street-address" placeholder="House / street / area" className="mt-1.5 w-full rounded-xl border border-slate-300 px-3 py-2.5 !text-black caret-black outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-100"/></label><label className="text-sm font-medium text-slate-700">City<input required value={deliveryCity} onChange={(event) => setDeliveryCity(event.target.value)} autoComplete="address-level2" placeholder="Sullia" className="mt-1.5 w-full rounded-xl border border-slate-300 px-3 py-2.5 !text-black caret-black outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-100"/></label><label className="text-sm font-medium text-slate-700">PIN code<input required inputMode="numeric" maxLength={6} value={deliveryPincode} onChange={(event) => setDeliveryPincode(event.target.value.replace(/\D/g, '').slice(0, 6))} autoComplete="postal-code" placeholder="6-digit PIN code" className="mt-1.5 w-full rounded-xl border border-slate-300 px-3 py-2.5 !text-black caret-black outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-100"/></label></>}</div>
+        <div className="mt-4 grid gap-3 sm:grid-cols-2"><label className="text-sm font-medium text-slate-700">Full name<input required value={customerName} onChange={(event) => setCustomerName(event.target.value)} autoComplete="name" placeholder="Name for order" className="mt-1.5 w-full rounded-xl border border-slate-300 px-3 py-2.5 !text-black caret-black outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-100"/></label><label className="text-sm font-medium text-slate-700">Mobile number for the pharmacy<input required type="tel" readOnly={Boolean(customerPhone)} value={customerPhone} onChange={(event) => setCustomerPhone(event.target.value)} autoComplete="tel" placeholder="+91 98765 43210" className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 !text-black caret-black read-only:cursor-not-allowed"/></label>{fulfillmentMethod === 'delivery' && <><label className="text-sm font-medium text-slate-700 sm:col-span-2">Delivery address<input required value={deliveryAddress} onChange={(event) => setDeliveryAddress(event.target.value)} autoComplete="street-address" placeholder="House / street / area" className="mt-1.5 w-full rounded-xl border border-slate-300 px-3 py-2.5 !text-black caret-black outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-100"/></label><label className="text-sm font-medium text-slate-700">City<input required value={deliveryCity} onChange={(event) => setDeliveryCity(event.target.value)} autoComplete="address-level2" placeholder="Sullia" className="mt-1.5 w-full rounded-xl border border-slate-300 px-3 py-2.5 !text-black caret-black outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-100"/></label><label className="text-sm font-medium text-slate-700">PIN code<input required inputMode="numeric" maxLength={6} value={deliveryPincode} onChange={(event) => setDeliveryPincode(event.target.value.replace(/\D/g, '').slice(0, 6))} autoComplete="postal-code" placeholder="6-digit PIN code" className="mt-1.5 w-full rounded-xl border border-slate-300 px-3 py-2.5 !text-black caret-black outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-100"/></label></>}</div>
         <div className="mt-5 max-h-56 space-y-3 overflow-y-auto">{cart.map((line) => <div key={line.product.id} className="flex justify-between gap-4 border-b border-slate-100 pb-3 text-sm"><span className="text-slate-700">{line.product.name} × {line.quantity}</span><strong className="whitespace-nowrap text-slate-900">₹{(line.product.price * line.quantity).toFixed(2)}</strong></div>)}</div>
         <div className="mt-4 flex justify-between text-lg font-bold text-slate-900"><span>Estimated total</span><span>₹{total.toFixed(2)}</span></div>
         <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm leading-6 text-slate-600">{fulfillmentMethod === 'delivery' ? <><p><strong>Delivery area:</strong> Sullia, D.K. Delivery requests outside this service area cannot be submitted.</p><p className="mt-1"><strong>Delivery fee:</strong> Free within the service area.</p></> : <p><strong>Pickup:</strong> Collect from MedPoint Pharmacy, Opp. KSRTC Bus Stand, Sullia, D.K.</p>}<p className="mt-1">Live stock and the staff-set price are checked when you place the request. No payment is collected and stock is not reserved until staff confirms with you.</p></div>
