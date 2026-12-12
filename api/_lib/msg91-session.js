@@ -23,15 +23,43 @@ const normalizePhone = (value) => {
   return digits ? `+${digits}` : '';
 };
 
+// Supabase's phone/password endpoint is gated by its phone SMS provider. MSG91
+// already verified this number, so use a non-deliverable internal email alias
+// for the Supabase password exchange and keep the verified phone on the user.
+const phoneSessionEmail = (phone) => {
+  const digits = normalizePhone(phone).replace(/\D/g, '');
+  return `customer-${digits}@phone.medpoint.invalid`;
+};
+
+function customerAuthIdentity(identifier, user) {
+  if (identifier.includes('@')) {
+    return { loginEmail: identifier, attributes: { email: identifier, email_confirm: true } };
+  }
+
+  const confirmedEmail = user?.email_confirmed_at && user.email ? user.email.toLowerCase() : '';
+  const loginEmail = confirmedEmail || phoneSessionEmail(identifier);
+  return {
+    loginEmail,
+    attributes: {
+      phone: identifier,
+      phone_confirm: true,
+      ...(!confirmedEmail ? { email: loginEmail, email_confirm: true } : {}),
+    },
+  };
+}
+
 async function findAuthUser(admin, identifier) {
   const normalized = identifier.includes('@') ? identifier.toLowerCase() : normalizePhone(identifier);
   const targetPhoneDigits = normalized.includes('@') ? '' : normalized.replace(/\D/g, '');
+  const phoneAlias = normalized.includes('@') ? '' : phoneSessionEmail(normalized);
   for (let page = 1; page <= 20; page += 1) {
     const { data, error } = await admin.auth.admin.listUsers({ page, perPage: 1000 });
     if (error) throw new Error('Could not look up the customer account.');
     const match = data.users.find((user) => normalized.includes('@')
       ? user.email?.toLowerCase() === normalized
-      : user.phone?.replace(/\D/g, '') === targetPhoneDigits);
+      : user.phone?.replace(/\D/g, '') === targetPhoneDigits
+        || user.email?.toLowerCase() === phoneAlias
+        || String(user.user_metadata?.verified_phone || '').replace(/\D/g, '') === targetPhoneDigits);
     if (match) return match;
     if (data.users.length < 1000) return null;
   }
@@ -76,12 +104,15 @@ async function findOrCreateCustomer(admin, identifier, password) {
       throw new Error('This contact belongs to a staff or owner account. Please use a customer contact number or email.');
     }
   }
-  const confirmation = isEmail ? { email: identifier, email_confirm: true } : { phone: identifier, phone_confirm: true };
   if (!user) {
     const { data, error } = await admin.auth.admin.createUser({
-      ...confirmation,
+      ...customerAuthIdentity(identifier, null).attributes,
       password,
-      user_metadata: { account_type: 'customer', auth_provider: 'msg91' },
+      user_metadata: {
+        account_type: 'customer',
+        auth_provider: 'msg91',
+        ...(!isEmail ? { verified_phone: identifier } : {}),
+      },
     });
     if (error) {
       // A simultaneous sign-up may have won the unique constraint. Re-read, then update only an existing customer.
@@ -101,14 +132,20 @@ async function findOrCreateCustomer(admin, identifier, password) {
     } else user = data.user;
   }
   if (user) {
-    const { error } = await admin.auth.admin.updateUserById(user.id, {
-      ...confirmation,
+    const { data, error } = await admin.auth.admin.updateUserById(user.id, {
+      ...customerAuthIdentity(identifier, user).attributes,
       password,
-      user_metadata: { ...user.user_metadata, account_type: 'customer', auth_provider: 'msg91' },
+      user_metadata: {
+        ...user.user_metadata,
+        account_type: 'customer',
+        auth_provider: 'msg91',
+        ...(!isEmail ? { verified_phone: identifier } : {}),
+      },
     });
     if (error) throw new Error('Could not prepare the verified customer session.');
+    user = data.user || user;
   }
-  return user;
+  return { user, loginEmail: customerAuthIdentity(identifier, user).loginEmail };
 }
 
 export async function handleMsg91Session(req, res) {
@@ -130,10 +167,10 @@ export async function handleMsg91Session(req, res) {
     const identifier = await readVerifiedIdentifier(accessToken, authkey);
     const password = createHmac('sha256', bridgeSecret).update(`medpoint-customer-session:${identifier}`).digest('hex');
     const admin = createClient(supabaseUrl, serviceRoleKey, { auth: { persistSession: false, autoRefreshToken: false } });
-    await findOrCreateCustomer(admin, identifier, password);
+    const customer = await findOrCreateCustomer(admin, identifier, password);
 
     const publicClient = createClient(supabaseUrl, publishableKey, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } });
-    const credentials = identifier.includes('@') ? { email: identifier, password } : { phone: identifier, password };
+    const credentials = { email: customer.loginEmail, password };
     const { data, error } = await publicClient.auth.signInWithPassword(credentials);
     if (error || !data.session) {
       console.error('MSG91 customer Supabase session exchange failed', {
@@ -148,7 +185,11 @@ export async function handleMsg91Session(req, res) {
       refresh_token: data.session.refresh_token,
       expires_in: data.session.expires_in,
       token_type: data.session.token_type,
-      user: { id: data.user.id, phone: data.user.phone || null, email: data.user.email || null },
+      user: {
+        id: data.user.id,
+        phone: data.user.phone || (identifier.includes('@') ? null : identifier),
+        email: identifier.includes('@') ? data.user.email || identifier : null,
+      },
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Customer sign-in failed.';

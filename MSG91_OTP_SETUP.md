@@ -21,6 +21,8 @@ For local use, restart `npm run dev` after changing `.env.local`; the Vite serve
 3. The server validates that token with MSG91, provisions or refreshes a customer-only Supabase Auth account, and returns a Supabase session. The service-role key and Authkey never go to the browser.
 4. The existing customer order, history, and prescription-upload code uses that Supabase session and its row-level security.
 
+For phone sign-in, Supabase's **Phone** provider can remain disabled: the server keeps the confirmed phone on the customer account and uses a non-deliverable `@phone.medpoint.invalid` email alias for Supabase's email/password session exchange. MSG91 remains the only OTP sender. Keep Supabase's Email provider enabled (it is enabled by default); do not enter MSG91 credentials into Twilio fields.
+
 Existing owner or staff Auth accounts cannot be converted by this bridge. A verified contact already associated with a non-customer account is rejected to avoid changing staff credentials.
 
 ## Check integration updates later
