@@ -1570,6 +1570,74 @@ html, body { background: #f3f8f4; }
 .customer-shop [role="dialog"] .bg-rose-50 { background:#321c20 !important; }
 .customer-shop .shop-cart-panel-enter .hover\:bg-slate-100:hover { background:#202426 !important; }
 
+/* Keep the customer OTP dialog bright and readable despite the legacy dark modal theme. */
+body .customer-shop .customer-login-dialog {
+  color:#17211e !important;
+  background:#fff !important;
+  border-color:#dce5df !important;
+}
+body .customer-shop .customer-login-dialog .customer-login-kicker {
+  color:#08724e !important;
+  font-size:14px !important;
+  font-weight:800 !important;
+  letter-spacing:.05em;
+  text-transform:uppercase;
+}
+body .customer-shop .customer-login-dialog .customer-login-title {
+  color:#14291f !important;
+  font-size:clamp(26px,5vw,32px) !important;
+  line-height:1.2 !important;
+}
+body .customer-shop .customer-login-dialog .customer-login-description {
+  color:#475569 !important;
+  font-size:16px !important;
+  line-height:1.6 !important;
+}
+body .customer-shop .customer-login-dialog .customer-login-label,
+body .customer-shop .customer-login-dialog label { color:#263a30 !important; }
+body .customer-shop .customer-login-dialog .customer-login-input,
+body .customer-shop .customer-login-dialog input {
+  color:#17211e !important;
+  background:#fff !important;
+  border-color:#cbd5d1 !important;
+}
+body .customer-shop .customer-login-dialog .customer-login-input::placeholder,
+body .customer-shop .customer-login-dialog input::placeholder { color:#64748b !important; opacity:1; }
+body .customer-shop .customer-login-dialog .customer-login-methods {
+  background:#f1f5f2 !important;
+  border-color:#dbe4df !important;
+}
+body .customer-shop .customer-login-dialog .customer-login-methods button:not([aria-pressed="true"]) {
+  color:#334155 !important;
+}
+body .customer-shop .customer-login-dialog .customer-login-note {
+  color:#52645a !important;
+  font-size:14px !important;
+}
+body .customer-shop .customer-login-dialog .customer-login-captcha {
+  background:#f8fafc !important;
+  border-color:#dbe4df !important;
+}
+body .customer-shop .customer-login-dialog [role="alert"] {
+  color:#9f1239 !important;
+  background:#fff1f2 !important;
+  border-color:#fecdd3 !important;
+}
+body .customer-shop .customer-login-dialog [role="status"] {
+  color:#334155 !important;
+  background:#f8fafc !important;
+  border-color:#dbe4df !important;
+}
+body .customer-shop .customer-login-dialog .text-slate-100,
+body .customer-shop .customer-login-dialog .text-slate-200,
+body .customer-shop .customer-login-dialog .text-slate-300 { color:#475569 !important; }
+body .customer-shop .customer-login-dialog .text-slate-400 { color:#5b6b60 !important; }
+body .customer-shop .customer-login-dialog .text-amber-200 { color:#854d0e !important; }
+body .customer-shop .customer-login-dialog .bg-rose-950\/40 { background:#fff1f2 !important; }
+body .customer-shop .customer-login-dialog .text-rose-200 { color:#9f1239 !important; }
+body .customer-shop .customer-login-dialog .text-\[\#e7f5c2\] { color:#365314 !important; }
+body .customer-shop .customer-login-dialog .bg-\[\#c8f169\]\/10 { background:#f3f8e8 !important; }
+
 /* Gentle shop scroll reveals and small interaction cues. */
 .customer-shop .shop-scroll-reveal {
   opacity: 0;
