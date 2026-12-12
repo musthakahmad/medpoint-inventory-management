@@ -135,7 +135,14 @@ export async function handleMsg91Session(req, res) {
     const publicClient = createClient(supabaseUrl, publishableKey, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } });
     const credentials = identifier.includes('@') ? { email: identifier, password } : { phone: identifier, password };
     const { data, error } = await publicClient.auth.signInWithPassword(credentials);
-    if (error || !data.session) throw new Error('Could not start the customer session. Please retry sign-in.');
+    if (error || !data.session) {
+      console.error('MSG91 customer Supabase session exchange failed', {
+        code: error?.code || error?.name || 'no-session',
+        status: error?.status || null,
+        message: error?.message || 'Supabase returned no session and no error message',
+      });
+      throw new Error('Supabase verified your contact but could not create the customer session. Check the Vercel Function Logs for the Supabase auth error.');
+    }
     return json(res, 200, {
       access_token: data.session.access_token,
       refresh_token: data.session.refresh_token,
